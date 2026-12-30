@@ -59,13 +59,15 @@ function drawMenu() {
   $('see-menu').textContent = `See the ${m.title.toLowerCase()} menu`;
   $('menu-title').textContent = m.title; $('menu-until').textContent = m.until;
   document.querySelectorAll<HTMLElement>('#phases button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.phase === phase)));
-  $('items').replaceChildren(...m.items.map((i) => {
+  $('items').replaceChildren(...m.items.map((i, n) => {
+    // One sheet of sixteen pictures: a row for each menu, a column for each item
+    const pic = el('i', '', { className: 'pic' }); pic.style.backgroundPosition = `${(n * 100) / 3}% ${(KEYS.indexOf(phase!) * 100) / 3}%`;
     const li = el('li'), text = el('div'), head = el('b', i.name);
     head.append(el('span', money(itemPrice(i)))); text.append(head, el('p', i.note));
     const b = el('button', 'recipe' in i ? 'Make it' : 'Add', { type: 'button' });
     b.setAttribute('aria-label', 'recipe' in i ? `Make a ${i.name}` : `Add ${i.name} to the order`);
     b.onclick = () => { if ('recipe' in i) { setRecipe(i.recipe, true); $('make').scrollIntoView(); } else add(i.name, i.price); };
-    li.append(text, b);
+    li.append(pic, text, b);
     return li;
   }));
 }
@@ -196,7 +198,15 @@ if (world) {
     const inside = Math.abs(w.view - 1) < 0.12, up = w.view > 2.97;
     document.body.classList.toggle('in', w.view > 0.25);
     if ($('spots').hidden === inside) $('spots').hidden = !inside;
-    if (inside) for (const s of spotButtons) { const c = w.project(s.id); const half = s.b.offsetWidth / 2 + 8; s.b.style.transform = `translate(${Math.min(innerWidth - half, Math.max(half, c.x))}px, ${Math.max(92, c.y)}px) translate(-50%, -50%)`; }
+    if (inside) {
+      // Keep the buttons clear of the menu, which sits beside the bar or, on phones, below it
+      const board = document.querySelector('.board')!.getBoundingClientRect(), beside = board.left > innerWidth * 0.3;
+      const right = beside ? board.left : innerWidth, bottom = beside ? innerHeight : board.top;
+      for (const s of spotButtons) {
+        const c = w.project(s.id), half = s.b.offsetWidth / 2 + 8;
+        s.b.style.transform = `translate(${Math.min(right - half, Math.max(half, c.x))}px, ${Math.min(bottom - 30, Math.max(92, c.y))}px) translate(-50%, -50%)`;
+      }
+    }
     if (pad.hidden === up) { pad.hidden = !up; if (!up) w.hideJug(); }
     if (up && !(tick++ % 10)) { const c = w.roofCircle(); pad.style.left = `${c.x}px`; pad.style.top = `${c.y}px`; pad.style.width = pad.style.height = `${c.r * 2}px`; }
   });

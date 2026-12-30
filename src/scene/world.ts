@@ -16,7 +16,7 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 // One continuous shot: street, bar, glass, up and out, roof.
 const VIEWS: View[] = [
   { pos: v(3.4, 6.8, 23.8), look: v(0, 1.75, 0), fov: 32, wide: [0.205, 0.04], tall: [0, 0.17], fit: 0.98 },
-  { pos: v(0.25, 1.95, 4.7), look: v(0, 1.45, -0.6), fov: 44, wide: [-0.2, 0], tall: [0, -0.24], fit: 0.72 },
+  { pos: v(0.25, 1.95, 4.7), look: v(0, 1.45, -0.6), fov: 44, wide: [-0.25, 0], tall: [0, -0.28], fit: 0.72 },
   { pos: v(0.12, 1.42, 1.22), look: v(0, 1.24, 0), fov: 33, wide: [0.2, 0], tall: [0, -0.2], fit: 0.95 },
   { pos: v(0, 21.5, 0.9), look: v(0, 0, 0), fov: 34, wide: [-0.19, 0], tall: [0, -0.2], fit: 1.02 },
 ];
