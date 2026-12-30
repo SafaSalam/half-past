@@ -1,0 +1,121 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { POURS, GLASS_ML, volume, type Recipe } from '../lib/drinks';
+import { cyl, lathe, mat, put } from './kit';
+
+const H = 0.33, RB = 0.082, RT = 0.115, MAX = 6;
+
+const vert = /* glsl */ `
+uniform float uLevel; uniform float uTime; uniform float uSlosh;
+varying float vH; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+void main() {
+  vec3 p = position;
+  float f = p.y * uLevel;
+  float r = mix(${RB.toFixed(3)}, ${RT.toFixed(3)}, f) - 0.006;
+  p = vec3(p.x * r, f * ${H.toFixed(2)}, p.z * r);
+  p.y += position.y * uSlosh * (sin(position.x * 3. + uTime * 9.) + cos(position.z * 4. - uTime * 7.)) * .004;
+  vH = f; vP = position;
+  vN = normalize(normalMatrix * (position.y > .999 && length(position.xz) < .98 ? vec3(0., 1., 0.) : vec3(position.x, 0., position.z)));
+  vec4 mv = modelViewMatrix * vec4(p, 1.); vV = -mv.xyz;
+  gl_Position = projectionMatrix * mv;
+}`;
+const frag = /* glsl */ `
+uniform vec3 uCol[${MAX}]; uniform float uTop[${MAX}]; uniform float uSoft[${MAX}]; uniform float uTime; uniform vec3 uLight; uniform float uLevel;
+varying float vH; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+float h2(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
+void main() {
+  float a = atan(vP.x, vP.z);
+  // Where two pours meet they drift into each other
+  float w = n2(vec2(a * 2.5, vH * 9. - uTime * .12)) * .6 + n2(vec2(a * 6. + 9., vH * 22. - uTime * .2)) * .4 - .5;
+  bool lid = vP.y > .999 && length(vP.xz) < .98;
+  vec3 c = uCol[0];
+  float hh = lid ? uLevel - .002 : vH;
+  for (int i = 1; i < ${MAX}; i++) {
+    float s = lid ? .001 : uSoft[i];
+    c = mix(c, uCol[i], smoothstep(-s, s, hh + (lid ? 0. : w * s * 2.4) - uTop[i - 1]));
+  }
+  if (lid) c *= .93 + .1 * n2(vP.xz * 9. + uTime * .1) + .06 * smoothstep(.8, 1., length(vP.xz));
+  vec3 N = normalize(vN), V = normalize(vV);
+  float d = .72 + .5 * max(0., dot(N, normalize(vec3(-.45, .7, .6))));
+  float spec = pow(max(0., dot(reflect(-V, N), normalize(vec3(-.5, .5, .7)))), 40.) * .3;
+  gl_FragColor = vec4(c * d * uLight + spec, 1.);
+  #include <colorspace_fragment>
+}`;
+
+/** The glass on the bar. Give it a recipe and it pours itself, layer by layer. */
+export function buildGlass() {
+  const g = new THREE.Group();
+  const uniforms = {
+    uLevel: { value: 0 }, uTime: { value: 0 }, uSlosh: { value: 0 }, uLight: { value: new THREE.Color(1, 1, 1) },
+    uCol: { value: Array.from({ length: MAX }, () => new THREE.Color()) },
+    uTop: { value: new Array(MAX).fill(2) }, uSoft: { value: new Array(MAX).fill(0.03) },
+  };
+  const geo = new THREE.CylinderGeometry(1, 1, 1, 64, 40).translate(0, 0.5, 0);
+  const liquid = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms, vertexShader: vert, fragmentShader: frag }));
+  liquid.position.y = 0.022; liquid.frustumCulled = false; liquid.visible = false;
+  g.add(liquid);
+
+  const clear = mat('#ffffff', { transparent: true, opacity: 0.07, roughness: 0.02, envMapIntensity: 2.2, side: THREE.DoubleSide, depthWrite: false });
+  const top = H + 0.045;
+  const shell = put(g, lathe([[0, 0], [RB, 0], [RB + 0.004, 0.01], [RT + 0.006, top], [RT + 0.001, top + 0.003], [RT - 0.002, top], [RB - 0.002, 0.022], [0, 0.022]], 64), clear);
+  shell.castShadow = false; shell.renderOrder = 3;
+  const rim = put(g, new THREE.TorusGeometry(RT + 0.002, 0.003, 10, 64), mat('#ffffff', { transparent: true, opacity: 0.65, roughness: 0.05, envMapIntensity: 2 }), 0, top);
+  rim.rotation.x = Math.PI / 2; rim.castShadow = false; rim.renderOrder = 4;
+  put(g, cyl(0.19, 0.19, 0.008, 48), mat('#ffd05a'), 0, 0.001);
+
+  const iceMat = mat('#eefaff', { transparent: true, opacity: 0.5, roughness: 0.08, envMapIntensity: 2 });
+  const ice = Array.from({ length: 5 }, () => { const m = put(g, new RoundedBoxGeometry(0.062, 0.062, 0.062, 3, 0.012), iceMat); m.castShadow = false; m.renderOrder = 2; return m; });
+
+  const streamMat = new THREE.MeshStandardMaterial({ roughness: 0.3 });
+  const stream = put(g, cyl(0.008, 0.006, 1, 12), streamMat); stream.castShadow = false;
+
+  let recipe: Recipe = { pours: [], ice: false };
+  let level = 0, target = 0, iceIn = 0;
+  let layers: { top: number; color: THREE.Color }[] = [];
+
+  function show(next: Recipe, fresh: boolean) {
+    recipe = next;
+    let y = 0;
+    layers = next.pours.map(([p, ml]) => { y += ml / GLASS_ML; return { top: y, color: new THREE.Color(POURS[p].color) }; });
+    // Milk poured over espresso takes on its colour; milk alone, or iced, stays pale
+    next.pours.forEach(([p], i) => { if (p === 'milk' && !next.ice && next.pours.slice(0, i).some(([q]) => q === 'espresso' || q === 'chocolate')) layers[i].color.lerp(new THREE.Color('#a5643a'), 0.55); });
+    target = (volume(next) + (next.ice && volume(next) ? 60 : 0)) / GLASS_ML;
+    const k = volume(next) ? target / (volume(next) / GLASS_ML) : 1;
+    for (let i = 0; i < MAX; i++) {
+      const l = layers[Math.min(i, layers.length - 1)];
+      if (l) uniforms.uCol.value[i].copy(l.color);
+      uniforms.uTop.value[i] = i < layers.length - 1 ? (l.top *= k) : 9;
+      uniforms.uSoft.value[i] = next.pours[i]?.[0] === 'foam' ? 0.008 : next.ice ? 0.07 : 0.045;
+    }
+    if (fresh) { level = 0; iceIn = 0; }
+  }
+
+  function update(time: number, dt: number, light: number, calm: boolean) {
+    const diff = target - level;
+    const pouring = diff > 0.002 && !calm;
+    level = calm ? target : level + Math.sign(diff) * Math.min(Math.abs(diff), dt * (diff > 0 ? 0.34 : 0.9));
+    uniforms.uLevel.value = Math.max(0.001, level);
+    uniforms.uTime.value = calm ? 0 : time;
+    uniforms.uSlosh.value += ((pouring ? 1 : 0) - uniforms.uSlosh.value) * Math.min(1, dt * 3);
+    uniforms.uLight.value.setRGB(light, light * 0.97, light * 0.92);
+    liquid.visible = level > 0.004;
+    const surface = 0.022 + level * H;
+    stream.visible = pouring;
+    if (pouring) {
+      const now = layers.find((l) => level < l.top) ?? layers.at(-1);
+      if (now) streamMat.color.copy(now.color);
+      stream.scale.y = 0.75 - surface; stream.position.y = surface + (0.75 - surface) / 2; stream.position.x = Math.sin(time * 5) * 0.012;
+    }
+    iceIn += ((recipe.ice ? 1 : 0) - iceIn) * Math.min(1, dt * 5);
+    ice.forEach((m, i) => {
+      m.visible = iceIn > 0.02;
+      const a = i * 2.51, bob = calm ? 0 : Math.sin(time * 1.6 + i * 2) * 0.004, deep = i > 2 ? 0.075 : 0.012;
+      m.position.set(Math.cos(a) * 0.045, Math.max(0.055 + (i > 2 ? 0.06 : 0), surface - deep) + bob + (1 - iceIn) * 0.3, Math.sin(a) * 0.045);
+      m.rotation.set(0.4 + i + bob * 12, a, 0.3 * i);
+      m.scale.setScalar(iceIn);
+    });
+    return pouring;
+  }
+  return { group: g, show, update };
+}
