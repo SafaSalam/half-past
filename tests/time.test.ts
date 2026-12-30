@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { digital, phaseAt, snapTime, speakTime, startingTime } from '../src/lib/time';
-import { contrast, hex, inkFor, moodAt } from '../src/lib/palette';
+import { isDark, lightAt } from '../src/lib/light';
 
 describe('time', () => {
   it.each([[7.5, 'half past seven'], [12, 'noon'], [11.75, 'quarter to noon'], [12.25, 'quarter past noon'], [23.75, 'quarter to midnight'], [24, 'midnight'], [15, 'three o’clock']])(
@@ -19,11 +19,13 @@ describe('time', () => {
   });
 });
 
-describe('palette', () => {
-  it('keeps text readable on the sky at every quarter hour', () => {
-    for (let t = 6; t <= 24; t += 0.25) {
-      const m = moodAt(t), ink = hex(inkFor(m));
-      expect(Math.min(contrast(ink, m.top), contrast(ink, m.bottom)), `at ${t}`).toBeGreaterThanOrEqual(4.5);
-    }
+describe('light', () => {
+  it('moves the sun from left to right and swaps to the lamp at seven', () => {
+    expect(lightAt(7).side).toBeLessThan(lightAt(12).side);
+    expect(lightAt(12).side).toBeLessThan(lightAt(18).side);
+    expect(lightAt(12.5).height).toBeGreaterThan(lightAt(8).height);
+    expect(lightAt(18.75).lamp).toBe(0);
+    expect(lightAt(19).lamp).toBe(1);
+    expect([isDark(18.75), isDark(19)]).toEqual([false, true]);
   });
 });
