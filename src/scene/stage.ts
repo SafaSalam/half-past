@@ -1,0 +1,156 @@
+import * as THREE from 'three';
+import { lightAt } from '../lib/light';
+import type { Recipe } from '../lib/drinks';
+import { buildBeans, buildCup, buildSpoon, buildTable } from './objects';
+import { buildGlass } from './glass';
+import { buildLatte } from './latte';
+
+export type Shot = 'cup' | 'glass' | 'above';
+type View = { pos: [number, number, number]; look: [number, number, number]; fov: number; wide: [number, number]; tall: [number, number]; /** width the shot must hold, against its height */ need: number };
+const GLASS_X = -14;
+const VIEWS: Record<Shot, View> = {
+  cup: { pos: [0.35, 2.55, 3.5], look: [0, 0.26, 0], fov: 27, wide: [0.2, 0.03], tall: [0, 0.16], need: 1.1 },
+  glass: { pos: [GLASS_X + 0.25, 1.95, 4.1], look: [GLASS_X, 0.56, 0], fov: 25, wide: [-0.2, 0], tall: [0, -0.26], need: 0.92 },
+  above: { pos: [0, 4.6, 0.02], look: [0, 0.4, 0], fov: 25, wide: [0.225, 0.02], tall: [0, -0.18], need: 1.0 },
+};
+const damp = (a: number, b: number, k: number, dt: number) => b + (a - b) * Math.exp(-k * dt);
+
+/** Panes of light, with a few leaves outside the window. */
+function windowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 1024;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 1024);
+  g.filter = 'blur(7px)'; g.fillStyle = '#fff';
+  for (let x = 0; x < 3; x++) for (let y = 0; y < 4; y++) g.fillRect(150 + x * 246, 60 + y * 230, 224, 208);
+  g.filter = 'blur(11px)'; g.fillStyle = 'rgba(0,0,0,.72)';
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.4, r = 40 + i * 9;
+    g.save(); g.translate(860 + Math.cos(a) * r, 230 + Math.sin(a) * r * 1.2); g.rotate(a * 1.7); g.beginPath(); g.ellipse(0, 0, 46, 15, 0, 0, 7); g.fill(); g.restore();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** What the porcelain and steel reflect: a dim room with one tall window and a soft ceiling. */
+function roomReflections(renderer: THREE.WebGLRenderer) {
+  const room = new THREE.Scene();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(20, 12, 20), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.42, 0.44, 0.41), side: THREE.BackSide }));
+  room.add(box);
+  const panel = (w: number, h: number, v: number, x: number, y: number, z: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(v, v, v), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); room.add(m); };
+  for (const z of [-3.2, 0, 3.2]) panel(2.7, 6, 7, -9, 2.5, z);
+  panel(9, 9, 1.5, 0, 5.8, 0);
+  panel(5, 6, 0.9, 9, 1, -2);
+  const pm = new THREE.PMREMGenerator(renderer), tex = pm.fromScene(room, 0.015).texture;
+  pm.dispose();
+  return tex;
+}
+
+export function createStage(canvas: HTMLCanvasElement, calm: boolean) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  let ratio = Math.min(devicePixelRatio, 1.75);
+  renderer.setPixelRatio(ratio);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.92;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#000');
+  scene.environment = roomReflections(renderer);
+  const camera = new THREE.PerspectiveCamera(27, 1, 0.1, 80);
+
+  const sun = new THREE.SpotLight('#fff', 1, 0, 0.26, 0.2, 0);
+  sun.map = windowTexture(); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 3.5; sun.shadow.normalBias = 0.005; sun.shadow.camera.near = 4; sun.shadow.camera.far = 24;
+  const lamp = new THREE.SpotLight('#ffc58a', 0, 0, 0.2, 1, 0);
+  lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.radius = 4; lamp.shadow.normalBias = 0.015; lamp.shadow.camera.near = 3; lamp.shadow.camera.far = 16;
+  const fill = new THREE.HemisphereLight('#fff', '#8d9484', 1);
+  scene.add(sun, sun.target, lamp, lamp.target, fill);
+
+  const table = buildTable();
+  const cup = buildCup(), latte = buildLatte(renderer), glass = buildGlass();
+  cup.add(latte.surface);
+  const spoon = buildSpoon(); spoon.position.set(0.5, 0, 1.08); spoon.rotation.y = 0.2;
+  const near = new THREE.Group(); near.add(cup, spoon, buildBeans(24, 7, [[-0.7, 1.12, 0.2], [1.25, -0.62, 0.26]]));
+  glass.group.position.x = GLASS_X;
+  const far = new THREE.Group(); far.add(glass.group);
+  const farBeans = buildBeans(15, 3, [[-0.98, 0.1, 0.26]]); farBeans.position.x = GLASS_X; far.add(farBeans);
+  scene.add(table, near, far);
+
+  let shot: Shot = 'cup', drift = 0, time = 12, shown = 12, w = 1, h = 1, active = true;
+  const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
+  const look = new THREE.Vector3(), base = new THREE.Vector3();
+  const wide = () => w >= 860 && w / h > 1.05;
+
+  function resize() { w = innerWidth; h = canvas.clientHeight || innerHeight; renderer.setSize(w, h, false); }
+  resize(); addEventListener('resize', resize);
+  addEventListener('pointermove', (e) => { pointer.x = (e.clientX / w) * 2 - 1; pointer.y = (e.clientY / h) * 2 - 1; }, { passive: true });
+
+  function aim(dt: number) {
+    const v = VIEWS[shot], aspect = w / h, free = wide() ? aspect * 0.56 : aspect;
+    look.set(...v.look);
+    base.set(...v.pos).sub(look).multiplyScalar(Math.max(1, v.need / free));
+    pointer.sx = calm ? 0 : damp(pointer.sx, pointer.x, 2.5, dt); pointer.sy = calm ? 0 : damp(pointer.sy, pointer.y, 2.5, dt);
+    if (shot !== 'above' && !calm) {
+      // A slow lean with the pointer, and a rise as the section scrolls away
+      base.applyAxisAngle(new THREE.Vector3(0, 1, 0), pointer.sx * 0.09);
+      base.y += drift * 0.9 - pointer.sy * 0.1; base.z -= drift * 0.5;
+    }
+    camera.position.copy(look).add(base);
+    camera.lookAt(look);
+    camera.fov = v.fov; camera.aspect = aspect;
+    const [sx, sy] = wide() ? v.wide : v.tall;
+    camera.setViewOffset(w, h, -sx * w, -sy * h, w, h);
+    camera.updateMatrixWorld();
+  }
+
+  let clock = performance.now(), seconds = 0, slow = 0;
+  let onFrame = () => {};
+  function frame(now: number) {
+    const raw = (now - clock) / 1000; clock = now;
+    if (document.hidden || !active) return;
+    const dt = Math.min(0.05, raw); seconds += dt;
+    shown = calm ? time : damp(shown, time, 4, dt);
+    const l = lightAt(shown), x = shot === 'glass' ? GLASS_X : 0;
+
+    const sway = calm ? 0 : Math.sin(seconds * 0.35) * 0.04;
+    sun.position.set(x + l.side * 9.5, 4.2 + l.height * 5.5, -4.6 + sway);
+    sun.target.position.set(x + (wide() ? -0.2 : 0) + sway * 0.4, 0, shot === 'above' ? 0 : 0.25);
+    sun.color.setRGB(...l.sun, THREE.SRGBColorSpace); sun.intensity = l.sunPower * 1.15;
+    lamp.position.set(x - 1.4, 7, -1.2); lamp.target.position.set(x + (shot === 'glass' ? -0.85 : 0.5), 0, shot === 'above' ? 0.55 : 0.2); lamp.intensity = l.lamp * 2.2;
+    fill.color.setRGB(...l.room, THREE.SRGBColorSpace); fill.intensity = l.roomPower * 0.72;
+    scene.environmentIntensity = 0.14 + l.roomPower * 0.42;
+    near.visible = shot !== 'glass'; far.visible = shot === 'glass';
+
+    aim(dt);
+    if (shot === 'glass') glass.update(seconds, dt, 0.24 + l.roomPower * 0.66 + l.lamp * 0.42, calm);
+    latte.update(dt);
+    onFrame();
+    renderer.render(scene, camera);
+    slow = raw > 0.03 && raw < 0.5 ? slow + 1 : Math.max(0, slow - 1);
+    if (slow > 50 && ratio > 1) { ratio = Math.max(1, ratio * 0.8); renderer.setPixelRatio(ratio); resize(); slow = 0; }
+  }
+
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), p = new THREE.Vector3();
+  return {
+    start: () => renderer.setAnimationLoop(frame),
+    onFrame: (f: () => void) => { onFrame = f; },
+    setTime: (t: number, now = false) => { time = t; if (now) shown = t; },
+    setShot: (s: Shot, d: number) => { shot = s; drift = d; },
+    set active(on: boolean) { active = on; },
+    showDrink: (r: Recipe, fresh = false) => glass.show(r, fresh),
+    latte,
+    /** Where on the coffee a screen point lands, from 0 to 1 each way, or null. */
+    coffeeAt: (sx: number, sy: number) => {
+      ndc.set((sx / w) * 2 - 1, 1 - (sy / h) * 2); ray.setFromCamera(ndc, camera);
+      const hit = ray.intersectObject(latte.surface)[0]?.uv;
+      return hit ? { x: hit.x, y: hit.y } : null;
+    },
+    /** The coffee's circle on screen when seen from above. */
+    circle: () => {
+      const at = (dx: number) => { latte.surface.getWorldPosition(p); p.x += dx; p.project(camera); return { x: (p.x * 0.5 + 0.5) * w, y: (0.5 - p.y * 0.5) * h }; };
+      const c = at(0), e = at(latte.radius); return { ...c, r: e.x - c.x };
+    },
+  };
+}
+export type Stage = ReturnType<typeof createStage>;
