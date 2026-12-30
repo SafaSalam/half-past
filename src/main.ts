@@ -4,7 +4,7 @@ import { digital, isOpen, phaseAt, snapTime, startingTime, type Phase } from './
 import { isDark } from './lib/light';
 import { adjust, amount, itemPrice, MENU, money, nameDrink, POURS, priceOf, room, toggleIce, volume, type Pour, type Recipe } from './lib/drinks';
 import { addLine, changeQty, count, loadOrder, saveOrder, total } from './lib/order';
-import { createStage, type Shot, type Stage } from './scene/stage';
+import type { Shot, Stage } from './scene/stage';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', props: Partial<HTMLElementTagNameMap[K]> = {}) =>
@@ -14,10 +14,6 @@ const KEYS: Phase[] = ['morning', 'midday', 'afternoon', 'night'];
 const STARTS: Record<Phase, number> = { morning: 8.5, midday: 12, afternoon: 16.5, night: 20 };
 
 let stage: Stage | null = null;
-try { stage = createStage($<HTMLCanvasElement>('scene'), calm); } catch (e) {
-  console.warn('3D is unavailable, showing the page without it.', e);
-  $('scene').hidden = true;
-}
 
 /* The hour */
 let time = startingTime(new Date());
@@ -140,12 +136,12 @@ TOOLS.forEach(([name, color], i) => {
   b.onclick = () => { tool = color; $('jugs').childNodes.forEach((n) => (n as HTMLElement).setAttribute('aria-pressed', String(n === b))); };
   $('jugs').append(b);
 });
-([['Heart', 'heart'], ['Rosetta', 'rosetta'], ['Clear', 'plain']] as const).forEach(([label, kind]) => $('arts').append(el('button', label, { type: 'button', className: 'button quiet', onclick: () => stage?.latte.art(kind) })));
+([['Heart', 'heart'], ['Rosetta', 'rosetta'], ['Clear', 'plain']] as const).forEach(([label, kind]) => $('arts').append(el('button', label, { type: 'button', className: 'button quiet', onclick: () => void stage?.art(kind) })));
 
 type Point = { x: number; y: number };
 function stroke(a: Point, b: Point, color: string | null, force = 2) {
   const n = Math.min(12, Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.012)));
-  for (let i = 1; i <= n; i++) stage!.latte.pour(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, ((b.x - a.x) / n) * force, ((b.y - a.y) / n) * force, color);
+  for (let i = 1; i <= n; i++) stage!.pour(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, ((b.x - a.x) / n) * force, ((b.y - a.y) / n) * force, color);
 }
 const pad = $('pad');
 let last: Point | null = null;
@@ -172,15 +168,14 @@ function onScroll() {
 }
 addEventListener('scroll', onScroll, { passive: true }); addEventListener('resize', onScroll);
 
-if (stage) {
-  const s = stage;
-  let tick = 0, was: Point | null = null;
+function connect(s: Stage) {
   s.onFrame(() => {
-    if (pad.hidden || tick++ % 10) return;
+    if (pad.hidden) return;
     const c = s.circle();
     pad.style.left = `${c.x}px`; pad.style.top = `${c.y}px`; pad.style.width = pad.style.height = `${c.r * 2}px`;
   });
   // On the first screen, passing the pointer over the cup stirs it gently
+  let was: Point | null = null;
   $('top').addEventListener('pointermove', (e) => {
     if (calm || e.pointerType !== 'mouse') return;
     const at = s.coffeeAt(e.clientX, e.clientY);
@@ -193,4 +188,20 @@ setTime(time, true);
 const first = MENU[phaseAt(time)].items[0];
 if ('recipe' in first) setRecipe(first.recipe, true);
 drawOrder(); onScroll();
-stage?.start();
+
+/* The page works at once; the 3D arrives behind it */
+async function load3D() {
+  const canvas = $<HTMLCanvasElement>('scene');
+  try {
+    const { createStage } = await import('./scene/stage');
+    stage = createStage(canvas, calm);
+    connect(stage);
+    stage.setTime(time, true); stage.showDrink(recipe, true); onScroll();
+    await stage.start();
+    canvas.classList.add('ready');
+  } catch (e) {
+    console.warn('3D is unavailable, showing the page without it.', e);
+    stage = null; canvas.hidden = true;
+  }
+}
+requestAnimationFrame(() => setTimeout(load3D));
