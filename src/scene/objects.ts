@@ -6,9 +6,9 @@ export const COFFEE_R = 0.462;
 const solid = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; return o; };
 
 /** A smooth curve through the points, spun into a solid. Points run from the top centre outwards and back underneath. */
-function turned(pts: [number, number][], steps = 120) {
+function turned(pts: [number, number][], steps = 60) {
   const curve = new THREE.CatmullRomCurve3(pts.map(([x, y]) => new THREE.Vector3(x, y, 0)), false, 'centripetal');
-  return new THREE.LatheGeometry(curve.getPoints(steps).reverse().map((p) => new THREE.Vector2(Math.max(0, p.x), p.y)), 128);
+  return new THREE.LatheGeometry(curve.getPoints(steps).reverse().map((p) => new THREE.Vector2(Math.max(0, p.x), p.y)), 72);
 }
 
 function random(seed: number) { return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
@@ -23,7 +23,7 @@ export function buildTable() {
   const d = g.getImageData(0, 0, n, n);
   for (let i = 0; i < d.data.length; i += 4) { const k = (r() - 0.5) * 11 + (r() > 0.997 ? -26 : 0) + (r() > 0.998 ? 20 : 0); d.data[i] += k; d.data[i + 1] += k; d.data[i + 2] += k; }
   g.putImageData(d, 0, 0);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 14); t.anisotropy = 16;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 14); t.anisotropy = 4;
   const m = solid(new THREE.PlaneGeometry(56, 56), new THREE.MeshStandardMaterial({ map: t, roughness: 0.62, envMapIntensity: 0.55 }));
   m.rotation.x = -Math.PI / 2; m.castShadow = false;
   return m;
@@ -42,16 +42,16 @@ export function contact(radius: number, strength: number) {
 
 export function buildCup() {
   const g = new THREE.Group();
-  const glaze = new THREE.MeshPhysicalMaterial({ color: '#f1efe8', roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide });
+  const glaze = new THREE.MeshStandardMaterial({ color: '#f1efe8', roughness: 0.2, side: THREE.DoubleSide });
   g.add(contact(1.0, 0.5));
-  g.add(solid(turned([[0, 0.05], [0.24, 0.05], [0.29, 0.058], [0.33, 0.075], [0.55, 0.098], [0.78, 0.142], [0.868, 0.168], [0.88, 0.162], [0.872, 0.15], [0.78, 0.118], [0.55, 0.07], [0.45, 0.045], [0.43, 0.004], [0.4, 0.002], [0.385, 0.03], [0, 0.03]], 200), glaze));
-  const body = solid(turned([[0, 0.085], [0.2, 0.082], [0.225, 0.058], [0.245, 0.058], [0.262, 0.09], [0.345, 0.15], [0.425, 0.27], [0.468, 0.42], [0.492, 0.56], [0.502, 0.632], [0.497, 0.641], [0.488, 0.634], [0.474, 0.56], [0.448, 0.42], [0.405, 0.285], [0.32, 0.17], [0, 0.13]], 220), glaze);
+  g.add(solid(turned([[0, 0.05], [0.24, 0.05], [0.29, 0.058], [0.33, 0.075], [0.55, 0.098], [0.78, 0.142], [0.868, 0.168], [0.88, 0.162], [0.872, 0.15], [0.78, 0.118], [0.55, 0.07], [0.45, 0.045], [0.43, 0.004], [0.4, 0.002], [0.385, 0.03], [0, 0.03]], 72), glaze));
+  const body = solid(turned([[0, 0.085], [0.2, 0.082], [0.225, 0.058], [0.245, 0.058], [0.262, 0.09], [0.345, 0.15], [0.425, 0.27], [0.468, 0.42], [0.492, 0.56], [0.502, 0.632], [0.497, 0.641], [0.488, 0.634], [0.474, 0.56], [0.448, 0.42], [0.405, 0.285], [0.32, 0.17], [0, 0.13]], 80), glaze);
   g.add(body);
   const path = new THREE.CatmullRomCurve3([[0.462, 0.52], [0.56, 0.548], [0.668, 0.52], [0.7, 0.42], [0.645, 0.315], [0.53, 0.25], [0.405, 0.225]].map(([x, y]) => new THREE.Vector3(x, y, 0)));
-  const handle = new THREE.TubeGeometry(path, 80, 0.03, 20);
+  const handle = new THREE.TubeGeometry(path, 40, 0.03, 12);
   // Flatten the handle into a strap that widens where it joins the cup
   const pos = handle.attributes.position;
-  for (let i = 0; i < pos.count; i++) { const t = Math.floor(i / 21) / 80; pos.setZ(i, pos.getZ(i) * (1.35 + 0.9 * Math.pow(Math.abs(t * 2 - 1), 4))); }
+  for (let i = 0; i < pos.count; i++) { const t = Math.floor(i / 13) / 40; pos.setZ(i, pos.getZ(i) * (1.35 + 0.9 * Math.pow(Math.abs(t * 2 - 1), 4))); }
   handle.computeVertexNormals();
   const strap = solid(handle, glaze); g.add(strap);
   g.rotation.y = -0.5;
@@ -59,8 +59,8 @@ export function buildCup() {
 }
 
 export function buildSpoon() {
-  const steel = new THREE.MeshPhysicalMaterial({ color: '#d6d8d6', metalness: 1, roughness: 0.2, side: THREE.DoubleSide });
-  const g = new THREE.Group(), L = 1.35, seg = 90, ring = 14;
+  const steel = new THREE.MeshStandardMaterial({ color: '#d6d8d6', metalness: 1, roughness: 0.2, side: THREE.DoubleSide });
+  const g = new THREE.Group(), L = 1.35, seg = 56, ring = 10;
   const pos: number[] = [], idx: number[] = [];
   // One skin: bowl, neck, then a handle that broadens to its end
   for (let i = 0; i <= seg; i++) {
@@ -79,7 +79,7 @@ export function buildSpoon() {
 
 /** Roasted beans, scattered in loose groups given as [x, z, spread]. */
 export function buildBeans(count: number, seed: number, groups: [number, number, number][]) {
-  const geo = new THREE.SphereGeometry(1, 40, 28), pos = geo.attributes.position, v = new THREE.Vector3();
+  const geo = new THREE.SphereGeometry(1, 28, 18), pos = geo.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
     const seam = v.z - 0.13 * Math.sin(v.x * 2.6);
@@ -88,7 +88,7 @@ export function buildBeans(count: number, seed: number, groups: [number, number,
     pos.setXYZ(i, v.x * (1 - 0.06 * v.z * v.z), y, v.z * 0.7);
   }
   geo.computeVertexNormals();
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.55, clearcoat: 0.12, clearcoatRoughness: 0.45, envMapIntensity: 0.45 }), count);
+  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5, envMapIntensity: 0.5 }), count);
   const r = random(seed), o = new THREE.Object3D(), tone = new THREE.Color(), placed: [number, number][] = [];
   for (let i = 0; i < count; i++) {
     const [gx, gz, spread] = groups[i % groups.length];
