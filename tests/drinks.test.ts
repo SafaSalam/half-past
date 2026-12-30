@@ -25,7 +25,7 @@ describe('drinks', () => {
   it('names what you made', () => {
     expect(nameDrink(empty)).toBe('An empty glass');
     expect(nameDrink({ pours: [['espresso', 30], ['milk', 30]], ice: false })).toBe('Cortado');
-    expect(nameDrink({ pours: [['orange', 30], ['tonic', 30]], ice: true })).toBe('Iced experiment');
+    expect(nameDrink({ pours: [['orange', 30], ['tonic', 30]], ice: true })).toBe('Your own iced blend');
   });
 });
 
