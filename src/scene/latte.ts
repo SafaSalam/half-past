@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import heart from '../img/heart.webp';
+import rosetta from '../img/rosetta.webp';
 import { COFFEE_R, COFFEE_Y } from './objects';
 
-const N = 192, DYE = 512;
+const N = 128, DYE = 512;
 const quad = 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 const head = 'precision highp float; varying vec2 v; uniform sampler2D uV; uniform sampler2D uA; uniform vec2 px; ';
 
@@ -21,7 +23,7 @@ export function buildLatte(renderer: THREE.WebGLRenderer) {
   const diverge = pass('void main(){ gl_FragColor = vec4(.5 * (texture2D(uV, v + vec2(px.x, 0.)).x - texture2D(uV, v - vec2(px.x, 0.)).x + texture2D(uV, v + vec2(0., px.y)).y - texture2D(uV, v - vec2(0., px.y)).y)); }');
   const jacobi = pass('uniform sampler2D uD; void main(){ gl_FragColor = vec4(.25 * (texture2D(uA, v + vec2(px.x, 0.)).x + texture2D(uA, v - vec2(px.x, 0.)).x + texture2D(uA, v + vec2(0., px.y)).x + texture2D(uA, v - vec2(0., px.y)).x - texture2D(uD, v).x)); }', { uD: div.texture });
   const project = pass('void main(){ vec2 g = .5 * vec2(texture2D(uA, v + vec2(px.x, 0.)).x - texture2D(uA, v - vec2(px.x, 0.)).x, texture2D(uA, v + vec2(0., px.y)).x - texture2D(uA, v - vec2(0., px.y)).x); gl_FragColor = vec4(texture2D(uV, v).xy - g, 0., 1.); }');
-  const copy = pass('void main(){ gl_FragColor = texture2D(uA, v); }');
+  const stamp = pass('void main(){ float a = texture2D(uA, v).r; gl_FragColor = vec4(vec3(1., .92, .8) * a, a); }');
   const paint = pass(`float h(vec2 p){ return fract(sin(dot(p, vec2(12.9, 78.2))) * 43758.5); }
     float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
     void main(){ vec4 d = texture2D(uA, v); float r = length(v - .5) * 2.;
@@ -37,37 +39,30 @@ export function buildLatte(renderer: THREE.WebGLRenderer) {
   const run = (m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget) => { mesh.material = m; renderer.setRenderTarget(to); renderer.render(scene, cam); };
   const guard = (f: () => void) => { const was = renderer.getRenderTarget(), sh = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; f(); renderer.setRenderTarget(was); renderer.shadowMap.autoUpdate = sh; };
 
-  const surface = new THREE.Mesh(new THREE.CircleGeometry(COFFEE_R, 96), new THREE.MeshPhysicalMaterial({ map: out.texture, roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.18, envMapIntensity: 0.6 }));
+  const surface = new THREE.Mesh(new THREE.CircleGeometry(COFFEE_R, 64), new THREE.MeshStandardMaterial({ map: out.texture, roughness: 0.36, envMapIntensity: 0.55 }));
   surface.rotation.x = -Math.PI / 2; surface.position.y = COFFEE_Y; surface.receiveShadow = true;
 
   let energy = 0;
   const show = () => { paint.uniforms.uA.value = dye.a.texture; run(paint, out); };
 
-  function art(kind: 'heart' | 'rosetta' | 'plain') {
-    const c = document.createElement('canvas'); c.width = c.height = DYE;
-    const g = c.getContext('2d')!; g.translate(DYE / 2, DYE / 2); g.scale(DYE / 200, DYE / 200);
-    g.fillStyle = '#fff'; g.filter = 'blur(4px)';
-    // Pour the milk in bands, then draw a stroke through them, as a barista does
-    const band = (y: number, w: number, h: number) => { g.beginPath(); g.ellipse(0, y, w, h, 0, 0, Math.PI * 2); g.fill(); };
-    if (kind === 'heart') { [[14, 60, 46], [-2, 0, 0]].forEach(([y, w, h]) => w && band(y - 14, w, h)); g.globalCompositeOperation = 'destination-out'; band(-6, 44, 31); g.globalCompositeOperation = 'source-over'; band(-8, 36, 25); }
-    if (kind === 'rosetta') for (let i = 0; i < 7; i++) {
-      const f = i / 6, y = 46 - i * 15.5, w = 64 - 34 * f * f, h = 17 - f * 3;
-      g.beginPath(); g.moveTo(-w, y - 9); g.bezierCurveTo(-w * 0.8, y + h, w * 0.8, y + h, w, y - 9); g.bezierCurveTo(w * 0.72, y + h - 13, -w * 0.72, y + h - 13, -w, y - 9); g.fill();
-    }
-    if (kind === 'rosetta') band(-60, 21, 14);
-    const t = new THREE.CanvasTexture(c); t.premultiplyAlpha = true; t.colorSpace = THREE.NoColorSpace;
+  function start(t: THREE.Texture | null) {
     guard(() => {
-      copy.uniforms.uA.value = t; run(copy, dye.a);
-      for (const r of [vel.a, vel.b, prs.a, prs.b]) { renderer.setRenderTarget(r); renderer.setClearColor(0, 0); renderer.clear(); }
+      if (t) { stamp.uniforms.uA.value = t; run(stamp, dye.a); }
+      for (const r of [vel.a, vel.b, prs.a, prs.b, ...(t ? [] : [dye.a])]) { renderer.setRenderTarget(r); renderer.setClearColor(0, 0); renderer.clear(); }
       show();
     });
-    t.dispose(); energy = 0;
-    if (kind !== 'plain') {
-      const from = kind === 'heart' ? 0.88 : 0.87, to = kind === 'heart' ? 0.3 : 0.2;
-      for (let i = 0; i < 46; i++) { pour(0.5, from + ((to - from) * i) / 45, 0, kind === 'heart' ? -0.035 : -0.03, null); update(0.016); }
-      for (let i = 0; i < 24; i++) { energy = 1; update(0.016); }
-      energy = 0;
-    }
+    energy = 0;
+  }
+
+  /** Finished pours, saved as images of how much milk lies where. */
+  const saved = new Map<string, Promise<THREE.Texture>>();
+  let latest = '';
+  async function art(kind: 'heart' | 'rosetta' | 'plain') {
+    latest = kind;
+    if (kind === 'plain') return start(null);
+    if (!saved.has(kind)) saved.set(kind, new THREE.TextureLoader().loadAsync(kind === 'heart' ? heart : rosetta));
+    const t = await saved.get(kind)!;
+    if (latest === kind) start(t);
   }
 
   /** x and y run 0 to 1 across the cup. */
@@ -84,19 +79,21 @@ export function buildLatte(renderer: THREE.WebGLRenderer) {
   }
 
   function update(dt: number) {
-    if (energy < 0.01) return;
-    energy *= Math.exp(-dt * 0.5);
+    if (energy < 0.05) return false;
+    energy *= Math.exp(-dt * 0.9);
     guard(() => {
       const h = Math.min(dt, 0.033);
       advect.uniforms.dt.value = h; advect.uniforms.uV.value = vel.a.texture;
       advect.uniforms.uA.value = vel.a.texture; advect.uniforms.fade.value = Math.exp(-h * 1.7); run(advect, vel.b); vel.swap();
       diverge.uniforms.uV.value = vel.a.texture; run(diverge, div);
-      for (let i = 0; i < 14; i++) { jacobi.uniforms.uA.value = prs.a.texture; run(jacobi, prs.b); prs.swap(); }
+      for (let i = 0; i < 10; i++) { jacobi.uniforms.uA.value = prs.a.texture; run(jacobi, prs.b); prs.swap(); }
       project.uniforms.uV.value = vel.a.texture; project.uniforms.uA.value = prs.a.texture; run(project, vel.b); vel.swap();
       advect.uniforms.uV.value = vel.a.texture; advect.uniforms.uA.value = dye.a.texture; advect.uniforms.fade.value = 1; run(advect, dye.b); dye.swap();
       show();
     });
+    return true;
   }
-  art('rosetta');
-  return { surface, art, pour, update, radius: COFFEE_R };
+  start(null);
+  const ready = art('rosetta');
+  return { ready, surface, art, pour, update, radius: COFFEE_R };
 }
