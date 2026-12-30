@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Half Past café</title>
+<meta name="claude:search" content="A 3D café website. The café is a giant red coffee cup on a saucer; visitors drag the sun to change the hour, which changes the light and the menu, then scroll inside to the bar, build a drink that pours itself layer by layer, and pour latte art on the roof. Interactive coffee shop landing page, WebGL diorama, order builder.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A café in a coffee cup. The menu changes with the hour.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 8h19v9a8 8 0 0 1-8 8h-3a8 8 0 0 1-8-8zM23 11h2a4 4 0 0 1 0 8h-2' fill='%23d8301f' stroke='%23d8301f' stroke-width='2'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip" href="#menu">Skip to the menu</a>
+<canvas id="scene" aria-hidden="true"></canvas>
+
+<header>
+  <a class="logo" href="#top">Half Past</a>
+  <nav aria-label="Main">
+    <a href="#menu">Menu</a>
+    <a href="#make">Make a drink</a>
+    <a href="#roof">The roof</a>
+    <a href="#visit">Visit</a>
+  </nav>
+  <button id="open-order" class="solid" type="button">Order <span id="order-count">0</span></button>
+</header>
+
+<main>
+  <section id="top" class="hero">
+    <div class="intro">
+      <h1><span class="its">It’s</span> <span id="spoken">half past seven</span></h1>
+      <p id="status" class="lead">We’re open. Flat whites, cortados and warm cardamom buns.</p>
+      <a class="button solid" href="#menu" id="see-menu">See the morning menu</a>
+    </div>
+    <div class="dial">
+      <label for="hour">Drag the sun, or this, to change the hour</label>
+      <input id="hour" type="range" min="6" max="24" step="0.25" value="7.5">
+      <output id="digital" for="hour">7:30 am</output>
+    </div>
+  </section>
+
+  <section id="menu" class="right">
+    <div class="panel board">
+      <div class="phases" role="group" aria-label="Jump to a menu" id="phases"></div>
+      <h2 id="menu-title">Morning</h2>
+      <p id="menu-until">Served until eleven</p>
+      <ul id="items"></ul>
+    </div>
+  </section>
+  <div id="spots" hidden></div>
+
+  <section id="make" class="left">
+    <div class="panel maker">
+      <h2 id="drink-name" aria-live="polite">Flat white</h2>
+      <p id="room">160 ml of room left in the glass</p>
+      <div id="pours"></div>
+      <div class="row">
+        <button id="ice" type="button" aria-pressed="false">Ice</button>
+        <button id="empty" type="button">Empty the glass</button>
+      </div>
+      <button id="add-drink" class="solid big" type="button">Add to order</button>
+    </div>
+  </section>
+
+  <section id="roof" class="right">
+    <div class="panel pourer">
+      <h2>The roof is a coffee</h2>
+      <p>Pick a jug and pour on it. The spoon drags what’s already there.</p>
+      <div id="jugs" role="group" aria-label="What to pour"></div>
+      <div class="row" id="arts"></div>
+    </div>
+  </section>
+  <div id="pad" aria-hidden="true" hidden></div>
+</main>
+
+<div id="visit" class="visit">
+  <div class="inner">
+    <h2>Come by when it’s half past anything</h2>
+    <div class="hours" id="hours" aria-label="Opening hours by menu"></div>
+    <div class="facts">
+      <div><h3>Where</h3><p>14 Saucer Yard, behind the clock tower. The big red cup.</p></div>
+      <div><h3>When</h3><p>Every day, seven in the morning until eleven at night.</p></div>
+      <div><h3>Call</h3><p><a href="tel:+15550130730">555 013 0730</a></p><p>Tables are for walk-ins only.</p></div>
+    </div>
+    <footer><span>Half Past</span><span>A concept café. The address, phone number and menu are samples.</span><a href="#top">Back to the street</a></footer>
+  </div>
+</div>
+
+<dialog id="order" aria-labelledby="order-title">
+  <div class="top"><h2 id="order-title">Your order</h2><button id="close-order" type="button">Close</button></div>
+  <ul id="lines"></ul>
+  <div id="checkout">
+    <label for="pickup">Collect at</label>
+    <select id="pickup"></select>
+    <p class="sum"><span>Total</span><strong id="sum">$0.00</strong></p>
+    <button id="place" class="solid big" type="button">Place order</button>
+  </div>
+  <p id="placed" role="status"></p>
+</dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
