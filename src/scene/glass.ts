@@ -53,7 +53,7 @@ export function buildGlass() {
     uCol: { value: Array.from({ length: MAX }, () => new THREE.Color()) },
     uTop: { value: new Array(MAX).fill(2) }, uSoft: { value: new Array(MAX).fill(0.03) },
   };
-  const geo = new THREE.CylinderGeometry(1, 1, 1, 64, 40).translate(0, 0.5, 0);
+  const geo = new THREE.CylinderGeometry(1, 1, 1, 48, 24).translate(0, 0.5, 0);
   const liquid = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms, vertexShader: vert, fragmentShader: frag }));
   liquid.position.y = 0.022; liquid.frustumCulled = false; liquid.visible = false;
   g.add(liquid);
@@ -62,12 +62,14 @@ export function buildGlass() {
   caster.position.y = 0.022; caster.castShadow = true; g.add(caster);
 
   const top = H + 0.045;
-  const clear = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: 1, thickness: 0.012, ior: 1.45, roughness: 0.015, envMapIntensity: 1.5, side: THREE.DoubleSide });
+  const clear = new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, roughness: 0.04, envMapIntensity: 1.1, side: THREE.DoubleSide, depthWrite: false });
+  // Clear face on, brighter towards the edges, as thin glass is
+  clear.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'diffuseColor.a = mix(.05, .62, pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.));\n#include <opaque_fragment>'); };
   const wall = [[0, 0], [RB - 0.004, 0], [RB + 0.002, 0.004], [RB + 0.004, 0.012], [RT + 0.004, top - 0.002], [RT + 0.002, top], [RT, top - 0.002], [RB - 0.003, 0.026], [RB - 0.012, 0.021], [0, 0.02]].map(([x, y]) => new THREE.Vector2(x, y));
-  const shell = put(g, new THREE.LatheGeometry(wall, 96), clear); shell.castShadow = false;
+  const shell = put(g, new THREE.LatheGeometry(wall, 64), clear); shell.castShadow = false;
   const shade = contact(0.17, 0.42); shade.position.y = 0.001; g.add(shade);
 
-  const iceMat = new THREE.MeshPhysicalMaterial({ color: '#f4fbff', transparent: true, opacity: 0.42, roughness: 0.12, envMapIntensity: 1.6 });
+  const iceMat = new THREE.MeshStandardMaterial({ color: '#f4fbff', transparent: true, opacity: 0.42, roughness: 0.12, envMapIntensity: 1.6 });
   const ice = Array.from({ length: 5 }, () => { const m = put(g, new RoundedBoxGeometry(0.062, 0.062, 0.062, 3, 0.012), iceMat); m.castShadow = false; m.renderOrder = 2; return m; });
 
   const streamMat = new THREE.MeshStandardMaterial({ roughness: 0.3 });
@@ -97,7 +99,7 @@ export function buildGlass() {
   function update(time: number, dt: number, light: number, calm: boolean) {
     const diff = target - level;
     const pouring = diff > 0.002 && !calm;
-    level = calm ? target : level + Math.sign(diff) * Math.min(Math.abs(diff), dt * (diff > 0 ? 0.34 : 0.9));
+    level = calm ? target : level + Math.sign(diff) * Math.min(Math.abs(diff), dt * (diff > 0 ? 0.7 : 1.6));
     uniforms.uLevel.value = Math.max(0.001, level);
     uniforms.uTime.value = calm ? 0 : time;
     uniforms.uSlosh.value += ((pouring ? 1 : 0) - uniforms.uSlosh.value) * Math.min(1, dt * 3);
@@ -119,7 +121,9 @@ export function buildGlass() {
       m.rotation.set(0.4 + i + bob * 12, a, 0.3 * i);
       m.scale.setScalar(iceIn);
     });
-    return pouring;
+    // Still moving while it pours, settles, or the ice drops in
+    const moving = !calm && (Math.abs(diff) > 0.002 || uniforms.uSlosh.value > 0.02 || Math.abs((recipe.ice ? 1 : 0) - iceIn) > 0.01);
+    return moving;
   }
   g.scale.setScalar(3.4);
   return { group: g, show, update };
