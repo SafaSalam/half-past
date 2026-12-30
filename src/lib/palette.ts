@@ -14,6 +14,8 @@ export const css = (c: RGB) => `rgb(${c.map((v) => Math.round(v * 255)).join(' '
 const K: [number, string, string, string, number, number, number][] = [
   // hour, sky top, sky bottom, sun, key, fill, lamps
   [6, '#f59c8f', '#ffd2a8', '#ffb38a', 1.6, 0.55, 0.6],
+  [7.5, '#ffa58c', '#ffe4b0', '#ffd0a0', 2.3, 0.7, 0.35],
+  [8.25, '#c4c4ec', '#ffeacb', '#ffe6bd', 2.6, 0.75, 0.2],
   [9, '#7cc8e8', '#d6eef0', '#fff0cf', 2.8, 0.8, 0.1],
   [13, '#56b6e8', '#bfe6f2', '#ffffff', 3.2, 0.9, 0],
   [16.5, '#f2b04a', '#ffdf9a', '#ffd58a', 2.9, 0.75, 0.1],
