@@ -15,4 +15,6 @@ npm run dev
 - `src/scene/latte.ts`: the fluid solver behind the latte art.
 - `src/main.ts`: connects the page to the world.
 
+The menu pictures in `src/menu.webp` were generated with Higgsfield.
+
 Half Past is a concept. The address, phone number and menu are samples, and orders go nowhere.
