@@ -7,7 +7,7 @@ export const POURS = {
   tonic: { label: 'Tonic', color: '#dcebe6', step: 30, per: 0.2 },
   water: { label: 'Water', color: '#8a5230', step: 30, per: 0 },
   milk: { label: 'Milk', color: '#f3dfc3', step: 30, per: 0.2 },
-  espresso: { label: 'Espresso', color: '#4a2110', step: 30, per: 0.6 },
+  espresso: { label: 'Espresso', color: '#3a2014', step: 30, per: 0.6 },
   foam: { label: 'Foam', color: '#fffaf0', step: 20, per: 0.1 },
 } as const;
 export type Pour = keyof typeof POURS;
@@ -25,34 +25,34 @@ const food = (id: string, name: string, note: string, price: number): MenuItem =
 export const MENU: Record<Phase, { title: string; until: string; items: MenuItem[] }> = {
   morning: {
     title: 'Morning', until: 'Served until eleven', items: [
-      drink('flat-white', 'Flat white', 'Two shots, a little milk, hardly any foam', false, ['espresso', 60], ['milk', 120], ['foam', 20]),
-      drink('cortado', 'Cortado', 'Equal parts, gone in four sips', false, ['espresso', 60], ['milk', 60]),
+      drink('flat-white', 'Flat white', 'Two shots, steamed milk, a thin layer of foam', false, ['espresso', 60], ['milk', 120], ['foam', 20]),
+      drink('cortado', 'Cortado', 'Equal parts espresso and milk', false, ['espresso', 60], ['milk', 60]),
       drink('long-black', 'Long black', 'Two shots over hot water', false, ['water', 150], ['espresso', 60]),
-      food('bun', 'Cardamom bun', 'Out of the oven at half past six', 3.9),
+      food('bun', 'Cardamom bun', 'Baked here every morning', 3.9),
     ],
   },
   midday: {
     title: 'Midday', until: 'Served eleven until three', items: [
-      drink('iced-latte', 'Iced latte', 'Shots poured last, so you stir it', true, ['milk', 180], ['espresso', 60]),
-      drink('espresso-tonic', 'Espresso tonic', 'Bitter, fizzy, better than it sounds', true, ['tonic', 180], ['espresso', 60]),
-      drink('sunrise', 'Orange espresso', 'Cold orange juice under two shots', true, ['orange', 150], ['espresso', 60]),
+      drink('iced-latte', 'Iced latte', 'Two shots poured over cold milk', true, ['milk', 180], ['espresso', 60]),
+      drink('espresso-tonic', 'Espresso tonic', 'Two shots over tonic and ice', true, ['tonic', 180], ['espresso', 60]),
+      drink('sunrise', 'Orange espresso', 'Two shots over fresh orange juice', true, ['orange', 150], ['espresso', 60]),
       food('toastie', 'Cheddar toastie', 'Sourdough, pickled onion, mustard', 7.5),
     ],
   },
   afternoon: {
-    title: 'Late afternoon', until: 'Served three until seven', items: [
-      drink('cappuccino', 'Cappuccino', 'One third foam, as it should be', false, ['espresso', 60], ['milk', 90], ['foam', 80]),
-      drink('mocha', 'Mocha', 'Dark chocolate melted under the shot', false, ['chocolate', 30], ['espresso', 60], ['milk', 150], ['foam', 20]),
-      drink('latte', 'Latte', 'The long, milky one', false, ['espresso', 60], ['milk', 210], ['foam', 20]),
-      food('honey-cake', 'Burnt honey cake', 'Eight layers, one fork', 6.2),
+    title: 'Afternoon', until: 'Served three until seven', items: [
+      drink('cappuccino', 'Cappuccino', 'Equal parts espresso, milk and foam', false, ['espresso', 60], ['milk', 60], ['foam', 60]),
+      drink('mocha', 'Mocha', 'Two shots, dark chocolate, steamed milk', false, ['chocolate', 30], ['espresso', 60], ['milk', 150], ['foam', 20]),
+      drink('latte', 'Latte', 'Two shots and plenty of steamed milk', false, ['espresso', 60], ['milk', 210], ['foam', 20]),
+      food('honey-cake', 'Burnt honey cake', 'Eight thin layers with soured cream', 6.2),
     ],
   },
   night: {
     title: 'Night', until: 'Served seven until eleven, shots are decaf', items: [
-      drink('hot-chocolate', 'Hot chocolate', 'Thick enough to hold a spoon', false, ['chocolate', 60], ['milk', 180], ['foam', 40]),
+      drink('hot-chocolate', 'Hot chocolate', 'Dark chocolate and steamed milk', false, ['chocolate', 60], ['milk', 180], ['foam', 40]),
       drink('golden-milk', 'Golden milk', 'Turmeric, ginger, black pepper', false, ['turmeric', 30], ['milk', 210], ['foam', 20]),
-      drink('macchiato', 'Decaf macchiato', 'A shot with a spoon of foam', false, ['espresso', 60], ['foam', 20]),
-      food('olive-cake', 'Olive oil cake', 'Lemon, sea salt, a warm plate', 5.8),
+      drink('macchiato', 'Decaf macchiato', 'Two shots marked with foam', false, ['espresso', 60], ['foam', 20]),
+      food('olive-cake', 'Olive oil cake', 'With lemon and sea salt', 5.8),
     ],
   },
 };
@@ -96,7 +96,7 @@ export function nameDrink(r: Recipe): string {
   if (same) return same.name;
   const iced = (s: string) => (r.ice ? `Iced ${s}` : s[0].toUpperCase() + s.slice(1));
   const odd = r.pours.filter(([p]) => ['orange', 'tonic', 'turmeric', 'chocolate'].includes(p)).length;
-  if (odd > 1) return iced('experiment');
+  if (odd > 1) return r.ice ? 'Your own iced blend' : 'Your own blend';
   const shots = ml('espresso') / 30;
   if (!shots) {
     if (ml('chocolate')) return iced(ml('milk') ? 'chocolate milk' : 'chocolate');
@@ -111,7 +111,7 @@ export function nameDrink(r: Recipe): string {
   if (ml('orange')) return iced('orange espresso');
   if (ml('turmeric')) return iced('golden latte');
   const milk = ml('milk'), foam = ml('foam');
-  if (!milk && !foam) return ml('water') ? iced('long black') : iced(shots > 2 ? `${shots} shots, no notes` : shots === 2 ? 'double espresso' : 'espresso');
+  if (!milk && !foam) return ml('water') ? iced('long black') : iced(shots > 2 ? `${shots}-shot espresso` : shots === 2 ? 'double espresso' : 'espresso');
   if (!milk) return iced('macchiato');
   if (foam >= milk * 0.6) return iced('cappuccino');
   const ratio = milk / ml('espresso');

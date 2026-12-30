@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COFFEE_R, COFFEE_Y } from './cafe';
+import { COFFEE_R, COFFEE_Y } from './objects';
 
 const N = 192, DYE = 512;
 const quad = 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }';
@@ -26,31 +26,35 @@ export function buildLatte(renderer: THREE.WebGLRenderer) {
     float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
     void main(){ vec4 d = texture2D(uA, v); float r = length(v - .5) * 2.;
       float k = n(v * 9.) * .5 + n(v * 34.) * .3 + n(v * 120.) * .2;
-      vec3 coffee = mix(vec3(.13, .035, .008), vec3(.36, .13, .03), k * .55 + smoothstep(.55, 1., r) * .5);
+      vec3 coffee = mix(vec3(.07, .024, .009), vec3(.19, .078, .029), k * .7 + smoothstep(.8, .97, r) * .6);
       float a = clamp(d.a, 0., 1.); vec3 milk = d.a > .001 ? d.rgb / d.a : vec3(1.);
-      gl_FragColor = vec4(mix(coffee, milk, smoothstep(.06, .8, a)), 1.); }`);
+      milk *= .84 + .05 * n(v * 260.);
+      vec3 c = mix(coffee, mix(coffee, milk, .42), smoothstep(.02, .4, a));
+      gl_FragColor = vec4(mix(c, milk, smoothstep(.38, .82, a)), 1.); }`);
 
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); mesh.frustumCulled = false; scene.add(mesh);
   const run = (m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget) => { mesh.material = m; renderer.setRenderTarget(to); renderer.render(scene, cam); };
   const guard = (f: () => void) => { const was = renderer.getRenderTarget(), sh = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; f(); renderer.setRenderTarget(was); renderer.shadowMap.autoUpdate = sh; };
 
-  const surface = new THREE.Mesh(new THREE.CircleGeometry(COFFEE_R, 96), new THREE.MeshPhysicalMaterial({ map: out.texture, roughness: 0.32, clearcoat: 0.25, clearcoatRoughness: 0.25, envMapIntensity: 0.25 }));
+  const surface = new THREE.Mesh(new THREE.CircleGeometry(COFFEE_R, 96), new THREE.MeshPhysicalMaterial({ map: out.texture, roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.18, envMapIntensity: 0.6 }));
   surface.rotation.x = -Math.PI / 2; surface.position.y = COFFEE_Y; surface.receiveShadow = true;
 
   let energy = 0;
   const show = () => { paint.uniforms.uA.value = dye.a.texture; run(paint, out); };
 
-  function art(kind: 'heart' | 'fern' | 'plain') {
+  function art(kind: 'heart' | 'rosetta' | 'plain') {
     const c = document.createElement('canvas'); c.width = c.height = DYE;
     const g = c.getContext('2d')!; g.translate(DYE / 2, DYE / 2); g.scale(DYE / 200, DYE / 200);
-    const heart = (s: number, y: number) => { g.save(); g.translate(0, y); g.scale(s, s); g.beginPath(); g.moveTo(0, 60); g.bezierCurveTo(-18, 40, -68, 18, -58, -20); g.bezierCurveTo(-50, -48, -14, -46, 0, -22); g.bezierCurveTo(14, -46, 50, -48, 58, -20); g.bezierCurveTo(68, 18, 18, 40, 0, 60); g.fill(); g.restore(); };
-    g.fillStyle = '#fff'; g.filter = 'blur(2.4px)';
-    if (kind === 'heart') [1.18, 0.98, 0.82, 0.62, 0.48].forEach((s, i) => { g.globalCompositeOperation = i % 2 ? 'destination-out' : 'source-over'; heart(s, 2 + i * 1.5); });
-    if (kind === 'fern') {
-      for (let i = 0; i < 8; i++) { const s = 0.98 - i * 0.095, y = 24 - i * 13; g.globalCompositeOperation = 'source-over'; heart(s, y); g.globalCompositeOperation = 'destination-out'; heart(s * 0.8, y - 6); }
-      g.globalCompositeOperation = 'source-over'; heart(0.22, -76); g.beginPath(); g.moveTo(-2.4, -70); g.lineTo(0, 86); g.lineTo(2.4, -70); g.fill();
+    g.fillStyle = '#fff'; g.filter = 'blur(4px)';
+    // Pour the milk in bands, then draw a stroke through them, as a barista does
+    const band = (y: number, w: number, h: number) => { g.beginPath(); g.ellipse(0, y, w, h, 0, 0, Math.PI * 2); g.fill(); };
+    if (kind === 'heart') { [[14, 60, 46], [-2, 0, 0]].forEach(([y, w, h]) => w && band(y - 14, w, h)); g.globalCompositeOperation = 'destination-out'; band(-6, 44, 31); g.globalCompositeOperation = 'source-over'; band(-8, 36, 25); }
+    if (kind === 'rosetta') for (let i = 0; i < 7; i++) {
+      const f = i / 6, y = 46 - i * 15.5, w = 64 - 34 * f * f, h = 17 - f * 3;
+      g.beginPath(); g.moveTo(-w, y - 9); g.bezierCurveTo(-w * 0.8, y + h, w * 0.8, y + h, w, y - 9); g.bezierCurveTo(w * 0.72, y + h - 13, -w * 0.72, y + h - 13, -w, y - 9); g.fill();
     }
+    if (kind === 'rosetta') band(-60, 21, 14);
     const t = new THREE.CanvasTexture(c); t.premultiplyAlpha = true; t.colorSpace = THREE.NoColorSpace;
     guard(() => {
       copy.uniforms.uA.value = t; run(copy, dye.a);
@@ -58,6 +62,12 @@ export function buildLatte(renderer: THREE.WebGLRenderer) {
       show();
     });
     t.dispose(); energy = 0;
+    if (kind !== 'plain') {
+      const from = kind === 'heart' ? 0.88 : 0.87, to = kind === 'heart' ? 0.3 : 0.2;
+      for (let i = 0; i < 46; i++) { pour(0.5, from + ((to - from) * i) / 45, 0, kind === 'heart' ? -0.035 : -0.03, null); update(0.016); }
+      for (let i = 0; i < 24; i++) { energy = 1; update(0.016); }
+      energy = 0;
+    }
   }
 
   /** x and y run 0 to 1 across the cup. */
@@ -87,6 +97,6 @@ export function buildLatte(renderer: THREE.WebGLRenderer) {
       show();
     });
   }
-  art('heart');
-  return { surface, art, pour, update };
+  art('rosetta');
+  return { surface, art, pour, update, radius: COFFEE_R };
 }

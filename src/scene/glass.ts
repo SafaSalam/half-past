@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { POURS, GLASS_ML, volume, type Recipe } from '../lib/drinks';
-import { cyl, lathe, mat, put } from './kit';
+import { contact } from './objects';
+
+const put = (g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
 
 const H = 0.33, RB = 0.082, RT = 0.115, MAX = 6;
 
@@ -37,7 +39,7 @@ void main() {
   }
   if (lid) c *= .93 + .1 * n2(vP.xz * 9. + uTime * .1) + .06 * smoothstep(.8, 1., length(vP.xz));
   vec3 N = normalize(vN), V = normalize(vV);
-  float d = .72 + .5 * max(0., dot(N, normalize(vec3(-.45, .7, .6))));
+  float d = .7 + .42 * max(0., dot(N, normalize(vec3(-.45, .7, .6))));
   float spec = pow(max(0., dot(reflect(-V, N), normalize(vec3(-.5, .5, .7)))), 40.) * .3;
   gl_FragColor = vec4(c * d * uLight + spec, 1.);
   #include <colorspace_fragment>
@@ -55,20 +57,21 @@ export function buildGlass() {
   const liquid = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms, vertexShader: vert, fragmentShader: frag }));
   liquid.position.y = 0.022; liquid.frustumCulled = false; liquid.visible = false;
   g.add(liquid);
+  // The liquid is shaped in its shader, so a plain stand-in casts its shadow
+  const caster = new THREE.Mesh(new THREE.CylinderGeometry(1, 0.84, 1, 40).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  caster.position.y = 0.022; caster.castShadow = true; g.add(caster);
 
-  const clear = mat('#ffffff', { transparent: true, opacity: 0.07, roughness: 0.02, envMapIntensity: 2.2, side: THREE.DoubleSide, depthWrite: false });
   const top = H + 0.045;
-  const shell = put(g, lathe([[0, 0], [RB, 0], [RB + 0.004, 0.01], [RT + 0.006, top], [RT + 0.001, top + 0.003], [RT - 0.002, top], [RB - 0.002, 0.022], [0, 0.022]], 64), clear);
-  shell.castShadow = false; shell.renderOrder = 3;
-  const rim = put(g, new THREE.TorusGeometry(RT + 0.002, 0.003, 10, 64), mat('#ffffff', { transparent: true, opacity: 0.65, roughness: 0.05, envMapIntensity: 2 }), 0, top);
-  rim.rotation.x = Math.PI / 2; rim.castShadow = false; rim.renderOrder = 4;
-  put(g, cyl(0.19, 0.19, 0.008, 48), mat('#ffd05a'), 0, 0.001);
+  const clear = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: 1, thickness: 0.012, ior: 1.45, roughness: 0.015, envMapIntensity: 1.5, side: THREE.DoubleSide });
+  const wall = [[0, 0], [RB - 0.004, 0], [RB + 0.002, 0.004], [RB + 0.004, 0.012], [RT + 0.004, top - 0.002], [RT + 0.002, top], [RT, top - 0.002], [RB - 0.003, 0.026], [RB - 0.012, 0.021], [0, 0.02]].map(([x, y]) => new THREE.Vector2(x, y));
+  const shell = put(g, new THREE.LatheGeometry(wall, 96), clear); shell.castShadow = false;
+  const shade = contact(0.17, 0.42); shade.position.y = 0.001; g.add(shade);
 
-  const iceMat = mat('#eefaff', { transparent: true, opacity: 0.5, roughness: 0.08, envMapIntensity: 2 });
+  const iceMat = new THREE.MeshPhysicalMaterial({ color: '#f4fbff', transparent: true, opacity: 0.42, roughness: 0.12, envMapIntensity: 1.6 });
   const ice = Array.from({ length: 5 }, () => { const m = put(g, new RoundedBoxGeometry(0.062, 0.062, 0.062, 3, 0.012), iceMat); m.castShadow = false; m.renderOrder = 2; return m; });
 
   const streamMat = new THREE.MeshStandardMaterial({ roughness: 0.3 });
-  const stream = put(g, cyl(0.008, 0.006, 1, 12), streamMat); stream.castShadow = false;
+  const stream = put(g, new THREE.CylinderGeometry(0.0055, 0.004, 1, 16), streamMat); stream.castShadow = false;
 
   let recipe: Recipe = { pours: [], ice: false };
   let level = 0, target = 0, iceIn = 0;
@@ -99,7 +102,8 @@ export function buildGlass() {
     uniforms.uTime.value = calm ? 0 : time;
     uniforms.uSlosh.value += ((pouring ? 1 : 0) - uniforms.uSlosh.value) * Math.min(1, dt * 3);
     uniforms.uLight.value.setRGB(light, light * 0.97, light * 0.92);
-    liquid.visible = level > 0.004;
+    liquid.visible = caster.visible = level > 0.004;
+    const wide = RB + (RT - RB) * level; caster.scale.set(wide, level * H, wide);
     const surface = 0.022 + level * H;
     stream.visible = pouring;
     if (pouring) {
@@ -117,5 +121,6 @@ export function buildGlass() {
     });
     return pouring;
   }
+  g.scale.setScalar(3.4);
   return { group: g, show, update };
 }
