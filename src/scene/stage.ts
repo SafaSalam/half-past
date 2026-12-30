@@ -31,6 +31,16 @@ function windowTexture() {
   return t;
 }
 
+/** A soft round pool of light. */
+function lampTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d')!, q = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  q.addColorStop(0, '#fff'); q.addColorStop(0.45, '#ddd'); q.addColorStop(0.8, '#444'); q.addColorStop(1, '#000');
+  g.fillStyle = q; g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 /** What the porcelain and steel reflect: a dim room with one tall window and a soft ceiling. */
 function roomReflections(renderer: THREE.WebGLRenderer) {
   const room = new THREE.Scene();
@@ -47,7 +57,7 @@ function roomReflections(renderer: THREE.WebGLRenderer) {
 
 export function createStage(canvas: HTMLCanvasElement, calm: boolean) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  let ratio = Math.min(devicePixelRatio, 1.75);
+  let ratio = Math.min(devicePixelRatio, 1.5);
   renderer.setPixelRatio(ratio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.92;
@@ -59,13 +69,14 @@ export function createStage(canvas: HTMLCanvasElement, calm: boolean) {
   scene.environment = roomReflections(renderer);
   const camera = new THREE.PerspectiveCamera(27, 1, 0.1, 80);
 
+  // One light does both jobs: the window by day, the lamp after seven
+  const panes = windowTexture(), pool = lampTexture();
   const sun = new THREE.SpotLight('#fff', 1, 0, 0.26, 0.2, 0);
-  sun.map = windowTexture(); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 3.5; sun.shadow.normalBias = 0.005; sun.shadow.camera.near = 4; sun.shadow.camera.far = 24;
-  const lamp = new THREE.SpotLight('#ffc58a', 0, 0, 0.2, 1, 0);
-  lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.radius = 4; lamp.shadow.normalBias = 0.015; lamp.shadow.camera.near = 3; lamp.shadow.camera.far = 16;
+  sun.map = panes; sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 2; sun.shadow.normalBias = 0.008; sun.shadow.camera.near = 4; sun.shadow.camera.far = 24;
+  renderer.shadowMap.autoUpdate = false;
   const fill = new THREE.HemisphereLight('#fff', '#8d9484', 1);
-  scene.add(sun, sun.target, lamp, lamp.target, fill);
+  scene.add(sun, sun.target, fill);
 
   const table = buildTable();
   const cup = buildCup(), latte = buildLatte(renderer), glass = buildGlass();
@@ -104,42 +115,71 @@ export function createStage(canvas: HTMLCanvasElement, calm: boolean) {
     camera.updateMatrixWorld();
   }
 
-  let clock = performance.now(), seconds = 0, slow = 0;
+  let clock = performance.now(), seconds = 0, slow = 0, running = false, dirty = true, relight = true;
   let onFrame = () => {};
-  function frame(now: number) {
-    const raw = (now - clock) / 1000; clock = now;
-    if (document.hidden || !active) return;
-    const dt = Math.min(0.05, raw); seconds += dt;
-    shown = calm ? time : damp(shown, time, 4, dt);
-    const l = lightAt(shown), x = shot === 'glass' ? GLASS_X : 0;
 
-    const sway = calm ? 0 : Math.sin(seconds * 0.35) * 0.04;
-    sun.position.set(x + l.side * 9.5, 4.2 + l.height * 5.5, -4.6 + sway);
-    sun.target.position.set(x + (wide() ? -0.2 : 0) + sway * 0.4, 0, shot === 'above' ? 0 : 0.25);
-    sun.color.setRGB(...l.sun, THREE.SRGBColorSpace); sun.intensity = l.sunPower * 1.15;
-    lamp.position.set(x - 1.4, 7, -1.2); lamp.target.position.set(x + (shot === 'glass' ? -0.85 : 0.5), 0, shot === 'above' ? 0.55 : 0.2); lamp.intensity = l.lamp * 2.2;
+  function light() {
+    const l = lightAt(shown), x = shot === 'glass' ? GLASS_X : 0, lampOn = shown > 18.875;
+    // Dip through dark as one light hands over to the other
+    const dip = Math.min(1, Math.abs(shown - 18.875) / 0.12);
+    if (lampOn) {
+      sun.map = pool; sun.angle = 0.23;
+      sun.position.set(x - 1.4, 7, -1.2); sun.target.position.set(x + (shot === 'glass' ? -0.85 : 0.5), 0, shot === 'above' ? 0.55 : 0.2);
+      sun.color.set('#ffc58a'); sun.intensity = l.lamp * 2.4 * dip;
+    } else {
+      sun.map = panes; sun.angle = 0.26;
+      sun.position.set(x + l.side * 9.5, 4.2 + l.height * 5.5, -4.6); sun.target.position.set(x + (wide() ? -0.2 : 0), 0, shot === 'above' ? 0 : 0.25);
+      sun.color.setRGB(...l.sun, THREE.SRGBColorSpace); sun.intensity = l.sunPower * 1.15 * dip;
+    }
     fill.color.setRGB(...l.room, THREE.SRGBColorSpace); fill.intensity = l.roomPower * 0.72;
     scene.environmentIntensity = 0.14 + l.roomPower * 0.42;
     near.visible = shot !== 'glass'; far.visible = shot === 'glass';
+    renderer.shadowMap.needsUpdate = true;
+  }
 
+  /** Draws only while something is moving, then stops until woken. */
+  function frame(now: number) {
+    const raw = (now - clock) / 1000; clock = now;
+    if (document.hidden || !active) { running = false; return; }
+    const dt = Math.min(0.05, raw); seconds += dt;
+    let moving = false;
+    if (Math.abs(time - shown) > 0.004) { shown = calm ? time : damp(shown, time, 7, dt); relight = moving = true; if (Math.abs(time - shown) <= 0.004) shown = time; }
+    if (relight) { light(); relight = false; }
+    if (!calm && shot !== 'above' && Math.abs(pointer.x - pointer.sx) + Math.abs(pointer.y - pointer.sy) > 0.004) moving = true;
     aim(dt);
-    if (shot === 'glass') glass.update(seconds, dt, 0.24 + l.roomPower * 0.66 + l.lamp * 0.42, calm);
-    latte.update(dt);
+    if (shot === 'glass') {
+      const l = lightAt(shown);
+      if (glass.update(seconds, dt, 0.24 + l.roomPower * 0.66 + l.lamp * 0.42, calm)) { moving = true; renderer.shadowMap.needsUpdate = true; }
+    }
+    if (latte.update(dt)) moving = true;
     onFrame();
     renderer.render(scene, camera);
-    slow = raw > 0.03 && raw < 0.5 ? slow + 1 : Math.max(0, slow - 1);
-    if (slow > 50 && ratio > 1) { ratio = Math.max(1, ratio * 0.8); renderer.setPixelRatio(ratio); resize(); slow = 0; }
+    // Trade sharpness for speed if frames run long
+    slow = raw > 0.024 && raw < 0.6 ? slow + 1 : Math.max(0, slow - 1);
+    if (slow > 12 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.75); renderer.setPixelRatio(ratio); resize(); slow = 0; }
+    if (moving || dirty) { dirty = false; requestAnimationFrame(frame); } else running = false;
   }
+  function wake() { dirty = true; if (!running && started) { running = true; clock = performance.now() - 16; requestAnimationFrame(frame); } }
+  let started = false;
+  addEventListener('pointermove', () => { if (shot !== 'above' && !calm) wake(); }, { passive: true });
+  addEventListener('resize', () => { relight = true; wake(); }); document.addEventListener('visibilitychange', wake);
 
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), p = new THREE.Vector3();
   return {
-    start: () => renderer.setAnimationLoop(frame),
+    /** Prepares everything off the main path, then shows the first frame. */
+    start: async () => {
+      light(); aim(0.016); near.visible = far.visible = true;
+      await Promise.all([renderer.compileAsync(scene, camera), latte.ready]);
+      relight = true; started = true; wake();
+    },
+    wake,
     onFrame: (f: () => void) => { onFrame = f; },
-    setTime: (t: number, now = false) => { time = t; if (now) shown = t; },
-    setShot: (s: Shot, d: number) => { shot = s; drift = d; },
-    set active(on: boolean) { active = on; },
-    showDrink: (r: Recipe, fresh = false) => glass.show(r, fresh),
-    latte,
+    setTime: (t: number, now = false) => { time = t; if (now) { shown = t; relight = true; } wake(); },
+    setShot: (s: Shot, d: number) => { if (s === shot && d === drift) return; if (s !== shot) relight = true; shot = s; drift = d; wake(); },
+    set active(on: boolean) { if (on !== active) { active = on; if (on) wake(); } },
+    showDrink: (r: Recipe, fresh = false) => { glass.show(r, fresh); wake(); },
+    pour: (...a: Parameters<typeof latte.pour>) => { latte.pour(...a); wake(); },
+    art: async (kind: Parameters<typeof latte.art>[0]) => { await latte.art(kind); wake(); },
     /** Where on the coffee a screen point lands, from 0 to 1 each way, or null. */
     coffeeAt: (sx: number, sy: number) => {
       ndc.set((sx / w) * 2 - 1, 1 - (sy / h) * 2); ray.setFromCamera(ndc, camera);
