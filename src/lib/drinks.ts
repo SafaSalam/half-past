@@ -42,7 +42,7 @@ export const MENU: Record<Phase, { title: string; until: string; items: MenuItem
   afternoon: {
     title: 'Afternoon', until: 'Served three until seven', items: [
       drink('cappuccino', 'Cappuccino', 'Equal parts espresso, milk and foam', false, ['espresso', 60], ['milk', 60], ['foam', 60]),
-      drink('mocha', 'Mocha', 'Two shots, dark chocolate, steamed milk', false, ['chocolate', 30], ['espresso', 60], ['milk', 150], ['foam', 20]),
+      drink('mocha', 'Dark mocha', 'Two shots, dark chocolate, steamed milk', false, ['chocolate', 30], ['espresso', 60], ['milk', 150], ['foam', 20]),
       drink('latte', 'Latte', 'Two shots and plenty of steamed milk', false, ['espresso', 60], ['milk', 210], ['foam', 20]),
       food('honey-cake', 'Burnt honey cake', 'Eight thin layers with soured cream', 6.2),
     ],
