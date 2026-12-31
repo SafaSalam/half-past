@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Half Past café</title>
-<meta name="claude:search" content="A café website with scroll-driven 3D. Choose a drink and it flies in and pours itself between giant words, then follows the page and bursts open to show its ingredients. Visitors browse photographs of the menu, build a drink that pours layer by layer into a glass, and draw latte art. Coffee shop landing page, WebGL, order builder.">
+<meta name="claude:search" content="A café website with scroll-driven 3D. Choose a drink and it flies in and pours itself between giant words, then follows the page from top to bottom, bursts open to show its ingredients, and finally tips over and floods the last screen. Visitors browse photographs of the menu, build a drink that pours layer by layer into a glass, and draw latte art. Coffee shop landing page, WebGL, order builder.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="A neighbourhood café. The menu changes four times a day.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 8h19v9a8 8 0 0 1-8 8h-3a8 8 0 0 1-8-8zM23 11h2a4 4 0 0 1 0 8h-2' fill='%232b120b' stroke='%232b120b' stroke-width='2'/%3E%3C/svg%3E">
@@ -37,7 +37,7 @@
     <section id="inside"><div class="pin"><h2 id="inside-title"></h2><dl id="parts"></dl></div></section>
   </div>
 
-  <section id="menu" class="page">
+  <section id="menu">
     <div class="wrap">
       <div class="heading">
         <h2>Menu</h2>
@@ -61,41 +61,40 @@
     </div>
   </section>
 
-  <section id="place" class="page place">
-    <img class="full" src="/src/img/interior.webp" width="1920" height="1080" alt="The bar: a long stone counter, oak shelves and stools, and morning light through tall windows" loading="lazy">
-    <div class="wrap split">
-      <div>
-        <h2>One room, four menus</h2>
-        <p>We keep the list short and change it four times a day, so what you order is what we’re set up to make well at that hour.</p>
-        <p>Espresso drinks in the morning, iced ones at midday, cake in the afternoon. After seven every shot is decaf, and the bar stays open until eleven.</p>
-      </div>
-      <img src="/src/img/espresso.webp" width="1100" height="1375" alt="Espresso pouring into a white cup" loading="lazy">
+  <section id="place">
+    <div class="pin">
+      <img src="/src/img/interior.webp" width="1920" height="1080" alt="The bar by day: a long stone counter, oak shelves and stools, and sun through tall windows" loading="lazy">
+      <img id="late" src="/src/img/night.webp" width="1920" height="1080" alt="The same bar at night, lit by low amber lamps" loading="lazy">
+      <div class="caption"><h2>Slide into the evening</h2><p>Drag the glass across the room. After seven the lamps go down and every shot is decaf.</p></div>
+      <output id="hour" for="sweep"></output>
+      <input id="sweep" type="range" min="4" max="96" value="42" aria-label="Time of day in the café">
     </div>
   </section>
 
   <section id="art" class="stage art">
     <div class="intro">
       <h2>Try your hand at latte art</h2>
-      <p>Press and drag on the cup to pour. Switch to the pick to draw through the milk.</p>
+      <p>The glass is your milk jug. Press and drag over the cup to pour, or switch to the pick to draw through the milk.</p>
       <div id="jugs" class="seg" role="group" aria-label="Tool"></div>
       <div id="arts" class="actions"></div>
     </div>
   </section>
   <div id="pad" aria-hidden="true" hidden></div>
 
-  <section id="visit" class="page visit">
-    <div class="wrap split">
-      <img src="/src/img/exterior.webp" width="1500" height="1000" alt="The café at dusk: a dark green shopfront with lit windows and two benches" loading="lazy">
-      <div>
-        <h2>Visit</h2>
-        <address>14 Clock Yard<br>Old Town</address>
-        <p><a href="tel:+15550130730">555 013 0730</a></p>
-        <h3>Open every day, 7 am to 11 pm</h3>
-        <dl id="hours"></dl>
-        <p class="small">Walk-ins only. We don’t take table bookings.</p>
+  <section id="spill">
+    <span id="visit"></span>
+    <div class="pin">
+      <h2 class="last">One more before you go?</h2>
+      <svg id="flood" aria-hidden="true"><path></path></svg>
+      <div class="ashore">
+        <div class="info">
+          <div><h2>Visit</h2><address>14 Clock Yard<br>Old Town</address><p><a href="tel:+15550130730">555 013 0730</a></p><button id="again" class="button" type="button">Pour another</button></div>
+          <div><h3>Open every day, 7 am to 11 pm</h3><dl id="hours"></dl><p class="small">Walk-ins only. We don’t take table bookings.</p></div>
+          <img src="/src/img/exterior.webp" width="1500" height="1000" alt="The café at dusk: a dark green shopfront with lit windows and two benches" loading="lazy">
+        </div>
+        <footer><p>A concept café. The address, phone number, menu and prices are samples, and the photographs are generated.</p><a href="#top">Back to top</a></footer>
       </div>
     </div>
-    <footer class="wrap"><span class="logo">Half Past</span><p>A concept café. The address, phone number, menu and prices are samples, and the photographs are generated.</p><a href="#top">Back to top</a></footer>
   </section>
 </main>
 
