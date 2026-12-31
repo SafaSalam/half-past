@@ -13,19 +13,10 @@ function turned(pts: [number, number][], steps = 60) {
 
 function random(seed: number) { return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
 
-/** Honed stone, with fine grain and a few soft clouds. */
-export function buildTable() {
-  const n = 1024, c = document.createElement('canvas'); c.width = c.height = n;
-  const g = c.getContext('2d')!, r = random(11);
-  g.fillStyle = '#aeb6a5'; g.fillRect(0, 0, n, n);
-  const wrap = (x: number, y: number, s: number, f: (x: number, y: number) => void) => { for (const dx of [0, n, -n]) for (const dy of [0, n, -n]) if (x + dx > -s && x + dx < n + s && y + dy > -s && y + dy < n + s) f(x + dx, y + dy); };
-  for (let i = 0; i < 90; i++) { const s = 60 + r() * 150, tone = r() > 0.5 ? '232,236,222' : '96,106,92'; wrap(r() * n, r() * n, s, (x, y) => { const q = g.createRadialGradient(x, y, 0, x, y, s); q.addColorStop(0, `rgba(${tone},.045)`); q.addColorStop(1, `rgba(${tone},0)`); g.fillStyle = q; g.fillRect(x - s, y - s, s * 2, s * 2); }); }
-  const d = g.getImageData(0, 0, n, n);
-  for (let i = 0; i < d.data.length; i += 4) { const k = (r() - 0.5) * 11 + (r() > 0.997 ? -26 : 0) + (r() > 0.998 ? 20 : 0); d.data[i] += k; d.data[i + 1] += k; d.data[i + 2] += k; }
-  g.putImageData(d, 0, 0);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 14); t.anisotropy = 4;
-  const m = solid(new THREE.PlaneGeometry(56, 56), new THREE.MeshStandardMaterial({ map: t, roughness: 0.62, envMapIntensity: 0.55 }));
-  m.rotation.x = -Math.PI / 2; m.castShadow = false;
+/** Catches shadows and nothing else, so the page colour shows through. */
+export function buildFloor() {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ color: '#2b120b', opacity: 0.3 }));
+  m.rotation.x = -Math.PI / 2; m.receiveShadow = true;
   return m;
 }
 
@@ -77,8 +68,7 @@ export function buildSpoon() {
   return g;
 }
 
-/** Roasted beans, scattered in loose groups given as [x, z, spread]. */
-export function buildBeans(count: number, seed: number, groups: [number, number, number][]) {
+export function beanShape() {
   const geo = new THREE.SphereGeometry(1, 28, 18), pos = geo.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
@@ -88,6 +78,12 @@ export function buildBeans(count: number, seed: number, groups: [number, number,
     pos.setXYZ(i, v.x * (1 - 0.06 * v.z * v.z), y, v.z * 0.7);
   }
   geo.computeVertexNormals();
+  return geo;
+}
+
+/** Roasted beans, scattered in loose groups given as [x, z, spread]. */
+export function buildBeans(count: number, seed: number, groups: [number, number, number][]) {
+  const geo = beanShape();
   const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5, envMapIntensity: 0.5 }), count);
   const r = random(seed), o = new THREE.Object3D(), tone = new THREE.Color(), placed: [number, number][] = [];
   for (let i = 0; i < count; i++) {
@@ -97,8 +93,9 @@ export function buildBeans(count: number, seed: number, groups: [number, number,
     placed.push([x, z]);
     const down = r() < 0.45, s = 0.056 + r() * 0.01;
     o.position.set(x, s * (down ? 0.36 : 0.56), z); o.rotation.set((down ? Math.PI : 0) + (r() - 0.5) * 0.35, r() * 6.283, (r() - 0.5) * 0.25); o.scale.setScalar(s); o.updateMatrix();
-    mesh.setMatrixAt(i, o.matrix); mesh.setColorAt(i, tone.setHSL(0.052 + r() * 0.014, 0.52, 0.062 + r() * 0.03));
+    mesh.setMatrixAt(i, o.matrix); mesh.setColorAt(i, tone.setHSL(0.052 + r() * 0.014, 0.52, 0.03 + r() * 0.016));
   }
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }
+
