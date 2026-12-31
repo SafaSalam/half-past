@@ -39,14 +39,14 @@ void main() {
   }
   if (lid) c *= .93 + .1 * n2(vP.xz * 9. + uTime * .1) + .06 * smoothstep(.8, 1., length(vP.xz));
   vec3 N = normalize(vN), V = normalize(vV);
-  float d = .7 + .42 * max(0., dot(N, normalize(vec3(-.45, .7, .6))));
+  float d = (.72 + .4 * max(0., dot(N, normalize(vec3(-.45, .7, .6))))) * mix(.72, 1., smoothstep(0., .55, dot(N, V)));
   float spec = pow(max(0., dot(reflect(-V, N), normalize(vec3(-.5, .5, .7)))), 40.) * .3;
   gl_FragColor = vec4(c * d * uLight + spec, 1.);
   #include <colorspace_fragment>
 }`;
 
 /** The glass on the bar. Give it a recipe and it pours itself, layer by layer. */
-export function buildGlass() {
+export function buildGlass(print?: string) {
   const g = new THREE.Group();
   const uniforms = {
     uLevel: { value: 0 }, uTime: { value: 0 }, uSlosh: { value: 0 }, uLight: { value: new THREE.Color(1, 1, 1) },
@@ -67,7 +67,15 @@ export function buildGlass() {
   clear.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'diffuseColor.a = mix(.05, .62, pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.));\n#include <opaque_fragment>'); };
   const wall = [[0, 0], [RB - 0.004, 0], [RB + 0.002, 0.004], [RB + 0.004, 0.012], [RT + 0.004, top - 0.002], [RT + 0.002, top], [RT, top - 0.002], [RB - 0.003, 0.026], [RB - 0.012, 0.021], [0, 0.02]].map(([x, y]) => new THREE.Vector2(x, y));
   const shell = put(g, new THREE.LatheGeometry(wall, 64), clear); shell.castShadow = false;
-  const shade = contact(0.17, 0.42); shade.position.y = 0.001; g.add(shade);
+  if (print) {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 128;
+    const t = c.getContext('2d')!; t.fillStyle = print; t.textAlign = 'center'; t.textBaseline = 'middle'; t.font = "700 76px 'Instrument Sans Variable', sans-serif"; t.letterSpacing = '-4px';
+    t.fillText('Half Past', 256, 68); t.fillText('Half Past', 768, 68);
+    const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+    const at = (y: number) => RB + 0.0055 + (RT - RB) * (y / top);
+    const label = put(g, new THREE.CylinderGeometry(at(0.17), at(0.09), 0.08, 64, 1, true), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }), 0, 0.13);
+    label.rotation.y = Math.PI / 2; label.renderOrder = 3;
+  } else { const shade = contact(0.17, 0.42); shade.position.y = 0.001; g.add(shade); }
 
   const iceMat = new THREE.MeshStandardMaterial({ color: '#f4fbff', transparent: true, opacity: 0.42, roughness: 0.12, envMapIntensity: 1.6 });
   const ice = Array.from({ length: 5 }, () => { const m = put(g, new RoundedBoxGeometry(0.062, 0.062, 0.062, 3, 0.012), iceMat); m.castShadow = false; m.renderOrder = 2; return m; });
@@ -85,6 +93,7 @@ export function buildGlass() {
     layers = next.pours.map(([p, ml]) => { y += ml / GLASS_ML; return { top: y, color: new THREE.Color(POURS[p].color) }; });
     // Milk poured over espresso takes on its colour; milk alone, or iced, stays pale
     next.pours.forEach(([p], i) => { if (p === 'milk' && !next.ice && next.pours.slice(0, i).some(([q]) => q === 'espresso' || q === 'chocolate')) layers[i].color.lerp(new THREE.Color('#a5643a'), 0.55); });
+    next.pours.forEach(([p], i) => { if (p === 'milk' && next.pours.slice(0, i).some(([q]) => q === 'turmeric')) layers[i].color.lerp(new THREE.Color('#f2ac22'), 0.5); });
     target = (volume(next) + (next.ice && volume(next) ? 60 : 0)) / GLASS_ML;
     const k = volume(next) ? target / (volume(next) / GLASS_ML) : 1;
     for (let i = 0; i < MAX; i++) {
@@ -96,10 +105,11 @@ export function buildGlass() {
     if (fresh) { level = 0; iceIn = 0; }
   }
 
-  function update(time: number, dt: number, light: number, calm: boolean) {
+  function update(time: number, dt: number, light: number, calm: boolean, fill?: number) {
+    if (fill !== undefined) level = target * fill;
     const diff = target - level;
-    const pouring = diff > 0.002 && !calm;
-    level = calm ? target : level + Math.sign(diff) * Math.min(Math.abs(diff), dt * (diff > 0 ? 0.7 : 1.6));
+    const pouring = !calm && (fill === undefined ? diff > 0.002 : fill > 0.01 && fill < 0.985);
+    level = fill !== undefined ? level : calm ? target : level + Math.sign(diff) * Math.min(Math.abs(diff), dt * (diff > 0 ? 0.7 : 1.6));
     uniforms.uLevel.value = Math.max(0.001, level);
     uniforms.uTime.value = calm ? 0 : time;
     uniforms.uSlosh.value += ((pouring ? 1 : 0) - uniforms.uSlosh.value) * Math.min(1, dt * 3);
@@ -111,9 +121,10 @@ export function buildGlass() {
     if (pouring) {
       const now = layers.find((l) => level < l.top) ?? layers.at(-1);
       if (now) streamMat.color.copy(now.color);
-      stream.scale.y = 0.75 - surface; stream.position.y = surface + (0.75 - surface) / 2; stream.position.x = Math.sin(time * 5) * 0.012;
+      const from = fill === undefined ? 0.75 : 1;
+      stream.scale.y = from - surface; stream.position.y = surface + (from - surface) / 2; stream.position.x = Math.sin(time * 5) * 0.012;
     }
-    iceIn += ((recipe.ice ? 1 : 0) - iceIn) * Math.min(1, dt * 5);
+    iceIn = fill !== undefined ? (recipe.ice ? Math.min(1, Math.max(0, fill * 2 - 0.9)) : 0) : iceIn + ((recipe.ice ? 1 : 0) - iceIn) * Math.min(1, dt * 5);
     ice.forEach((m, i) => {
       m.visible = iceIn > 0.02;
       const a = i * 2.51, bob = calm ? 0 : Math.sin(time * 1.6 + i * 2) * 0.004, deep = i > 2 ? 0.075 : 0.012;
