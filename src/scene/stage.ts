@@ -1,45 +1,20 @@
 import * as THREE from 'three';
-import { lightAt } from '../lib/light';
+import { ACTS, journey, smooth } from '../lib/day';
 import type { Recipe } from '../lib/drinks';
-import { buildBeans, buildCup, buildSpoon, buildTable } from './objects';
+import { buildBeans, buildCup, buildFloor, buildSpoon } from './objects';
 import { buildGlass } from './glass';
+import { buildPieces, buildTopping } from './topping';
 import { buildLatte } from './latte';
 
-export type Shot = 'cup' | 'glass' | 'above';
+export type Shot = 'day' | 'glass' | 'above';
 type View = { pos: [number, number, number]; look: [number, number, number]; fov: number; wide: [number, number]; tall: [number, number]; /** width the shot must hold, against its height */ need: number };
-const GLASS_X = -14;
+const GLASS_X = -14, DAY_X = 14;
 const VIEWS: Record<Shot, View> = {
-  cup: { pos: [0.35, 2.55, 3.5], look: [0, 0.26, 0], fov: 27, wide: [0.2, 0.03], tall: [0, 0.16], need: 1.1 },
+  day: { pos: [DAY_X, 1.3, 5], look: [DAY_X, 0.8, 0], fov: 25, wide: [0, 0.02], tall: [0, 0], need: 0.72 },
   glass: { pos: [GLASS_X + 0.25, 1.95, 4.1], look: [GLASS_X, 0.56, 0], fov: 25, wide: [-0.2, 0], tall: [0, -0.26], need: 0.92 },
   above: { pos: [0, 4.6, 0.02], look: [0, 0.4, 0], fov: 25, wide: [0.225, 0.02], tall: [0, -0.18], need: 1.0 },
 };
 const damp = (a: number, b: number, k: number, dt: number) => b + (a - b) * Math.exp(-k * dt);
-
-/** Panes of light, with a few leaves outside the window. */
-function windowTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 1024;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 1024);
-  g.filter = 'blur(7px)'; g.fillStyle = '#fff';
-  for (let x = 0; x < 3; x++) for (let y = 0; y < 4; y++) g.fillRect(150 + x * 246, 60 + y * 230, 224, 208);
-  g.filter = 'blur(11px)'; g.fillStyle = 'rgba(0,0,0,.72)';
-  for (let i = 0; i < 26; i++) {
-    const a = i * 2.4, r = 40 + i * 9;
-    g.save(); g.translate(860 + Math.cos(a) * r, 230 + Math.sin(a) * r * 1.2); g.rotate(a * 1.7); g.beginPath(); g.ellipse(0, 0, 46, 15, 0, 0, 7); g.fill(); g.restore();
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-/** A soft round pool of light. */
-function lampTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d')!, q = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-  q.addColorStop(0, '#fff'); q.addColorStop(0.45, '#ddd'); q.addColorStop(0.8, '#444'); q.addColorStop(1, '#000');
-  g.fillStyle = q; g.fillRect(0, 0, 256, 256);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
 
 /** What the porcelain and steel reflect: a dim room with one tall window and a soft ceiling. */
 function roomReflections(renderer: THREE.WebGLRenderer) {
@@ -56,7 +31,7 @@ function roomReflections(renderer: THREE.WebGLRenderer) {
 }
 
 export function createStage(canvas: HTMLCanvasElement, calm: boolean) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
   let ratio = Math.min(devicePixelRatio, 1.5);
   renderer.setPixelRatio(ratio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -65,20 +40,18 @@ export function createStage(canvas: HTMLCanvasElement, calm: boolean) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#000');
+  renderer.setClearColor(0, 0);
   scene.environment = roomReflections(renderer);
   const camera = new THREE.PerspectiveCamera(27, 1, 0.1, 80);
 
-  // One light does both jobs: the window by day, the lamp after seven
-  const panes = windowTexture(), pool = lampTexture();
-  const sun = new THREE.SpotLight('#fff', 1, 0, 0.26, 0.2, 0);
-  sun.map = panes; sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 2; sun.shadow.normalBias = 0.008; sun.shadow.camera.near = 4; sun.shadow.camera.far = 24;
+  scene.environmentIntensity = 0.62;
+  const sun = new THREE.SpotLight('#fff3e0', 4.2, 0, 0.3, 0.6, 0);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 5; sun.shadow.normalBias = 0.008; sun.shadow.camera.near = 4; sun.shadow.camera.far = 24;
   renderer.shadowMap.autoUpdate = false;
-  const fill = new THREE.HemisphereLight('#fff', '#8d9484', 1);
-  scene.add(sun, sun.target, fill);
+  scene.add(sun, sun.target, new THREE.HemisphereLight('#fff', '#d8b9a0', 0.9));
 
-  const table = buildTable();
+  const floor = buildFloor();
   const cup = buildCup(), latte = buildLatte(renderer), glass = buildGlass();
   cup.add(latte.surface);
   const spoon = buildSpoon(); spoon.position.set(0.5, 0, 1.08); spoon.rotation.y = 0.2;
@@ -86,19 +59,29 @@ export function createStage(canvas: HTMLCanvasElement, calm: boolean) {
   glass.group.position.x = GLASS_X;
   const far = new THREE.Group(); far.add(glass.group);
   const farBeans = buildBeans(15, 3, [[-0.98, 0.1, 0.26]]); farBeans.position.x = GLASS_X; far.add(farBeans);
-  scene.add(table, near, far);
+  const day = new THREE.Group();
+  day.position.x = DAY_X;
+  const drinks = ACTS.map((a) => {
+    const d = buildGlass(a.print), top = buildTopping(a), pieces = buildPieces(a);
+    d.show(a.show, true); d.group.add(top); day.add(d.group, pieces.group);
+    return { ...d, top, pieces, base: a.top === 'foam' ? 3.3 : 2.65, tall: a.top === 'foam' ? 0.4 : 0.6 };
+  });
+  /** The chosen drink, the one leaving, and how far the change has got. */
+  let chosen = 0, leaving = -1, swap = 1;
+  scene.add(floor, near, far, day);
 
-  let shot: Shot = 'cup', drift = 0, time = 12, shown = 12, w = 1, h = 1, active = true;
+  let shot: Shot = 'day', drift = 0, s = 0, shown = 0, w = 1, h = 1, active = true;
+  let hover = false;
   const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
   const look = new THREE.Vector3(), base = new THREE.Vector3();
   const wide = () => w >= 860 && w / h > 1.05;
 
   function resize() { w = innerWidth; h = canvas.clientHeight || innerHeight; renderer.setSize(w, h, false); }
   resize(); addEventListener('resize', resize);
-  addEventListener('pointermove', (e) => { pointer.x = (e.clientX / w) * 2 - 1; pointer.y = (e.clientY / h) * 2 - 1; }, { passive: true });
+  addEventListener('pointermove', (e) => { pointer.x = (e.clientX / w) * 2 - 1; pointer.y = (e.clientY / h) * 2 - 1; hover = e.pointerType === 'mouse' && !calm; }, { passive: true });
 
   function aim(dt: number) {
-    const v = VIEWS[shot], aspect = w / h, free = wide() ? aspect * 0.56 : aspect;
+    const v = VIEWS[shot], aspect = w / h, free = wide() && shot !== 'day' ? aspect * 0.56 : aspect;
     look.set(...v.look);
     base.set(...v.pos).sub(look).multiplyScalar(Math.max(1, v.need / free));
     pointer.sx = calm ? 0 : damp(pointer.sx, pointer.x, 2.5, dt); pointer.sy = calm ? 0 : damp(pointer.sy, pointer.y, 2.5, dt);
@@ -119,22 +102,34 @@ export function createStage(canvas: HTMLCanvasElement, calm: boolean) {
   let onFrame = () => {};
 
   function light() {
-    const l = lightAt(shown), x = shot === 'glass' ? GLASS_X : 0, lampOn = shown > 18.875;
-    // Dip through dark as one light hands over to the other
-    const dip = Math.min(1, Math.abs(shown - 18.875) / 0.12);
-    if (lampOn) {
-      sun.map = pool; sun.angle = 0.23;
-      sun.position.set(x - 1.4, 7, -1.2); sun.target.position.set(x + (shot === 'glass' ? -0.85 : 0.5), 0, shot === 'above' ? 0.55 : 0.2);
-      sun.color.set('#ffc58a'); sun.intensity = l.lamp * 2.4 * dip;
-    } else {
-      sun.map = panes; sun.angle = 0.26;
-      sun.position.set(x + l.side * 9.5, 4.2 + l.height * 5.5, -4.6); sun.target.position.set(x + (wide() ? -0.2 : 0), 0, shot === 'above' ? 0 : 0.25);
-      sun.color.setRGB(...l.sun, THREE.SRGBColorSpace); sun.intensity = l.sunPower * 1.15 * dip;
-    }
-    fill.color.setRGB(...l.room, THREE.SRGBColorSpace); fill.intensity = l.roomPower * 0.72;
-    scene.environmentIntensity = 0.14 + l.roomPower * 0.42;
-    near.visible = shot !== 'glass'; far.visible = shot === 'glass';
-    renderer.shadowMap.needsUpdate = true;
+    const x = shot === 'glass' ? GLASS_X : shot === 'day' ? DAY_X : 0;
+    sun.position.set(x - 4.6, 8.5, 3.2); sun.target.position.set(x, 0.3, 0);
+    near.visible = shot === 'above'; far.visible = shot === 'glass'; day.visible = shot === 'day'; floor.visible = shot !== 'day';
+    renderer.shadowMap.needsUpdate = shot !== 'day';
+  }
+
+  /** Places the drink for the scroll position. Returns true while anything is still moving. */
+  function play(dt: number) {
+    const hh = Math.tan((camera.fov * Math.PI) / 360) * camera.position.distanceTo(look), hw = hh * (w / h), j = journey(shown, wide());
+    swap = calm ? 1 : Math.min(1, swap + dt / 1.15);
+    if (swap === 1) leaving = -1;
+    const at = hover ? { x: pointer.sx * hw, y: look.y - pointer.sy * hh } : null;
+    let moving = swap < 1;
+    drinks.forEach((d, i) => {
+      const on = i === chosen, off = on ? 1 - smooth(0, 0.7, swap) : i === leaving ? -smooth(0, 0.6, swap) : 2;
+      d.group.visible = d.pieces.group.visible = Math.abs(off) < 0.995;
+      if (!d.group.visible) return;
+      const size = d.base * j.size;
+      d.group.scale.setScalar(size);
+      d.group.position.set((j.x + off * 1.5) * hw, look.y + j.y * hh - (d.tall * size) / 2, 0);
+      const haste = Math.max(-1, Math.min(1, s - shown));
+      d.group.rotation.set(pointer.sy * 0.1 * (1 - j.open), j.turn + off * 2.4 + pointer.sx * 0.5, -off * 0.5 + haste * 0.35 - pointer.sx * 0.05);
+      d.update(seconds, dt, 0.98, calm, on ? smooth(0.3, 0.9, swap) : 1);
+      const settled = on ? smooth(0.78, 1, swap) : 1;
+      d.top.visible = settled > 0; d.top.scale.setScalar(Math.max(0.01, settled)); d.top.position.y = 0.375 + j.open * 0.33 + (1 - settled) * 0.25; d.top.rotation.y = j.open * 0.8;
+      if (d.pieces.update(d.group, look.y, hw, hh, j.hero * (1 - Math.abs(off)), j.open, shown + off, at, dt)) moving = true;
+    });
+    return moving;
   }
 
   /** Draws only while something is moving, then stops until woken. */
@@ -143,14 +138,14 @@ export function createStage(canvas: HTMLCanvasElement, calm: boolean) {
     if (document.hidden || !active) { running = false; return; }
     const dt = Math.min(0.05, raw); seconds += dt;
     let moving = false;
-    if (Math.abs(time - shown) > 0.004) { shown = calm ? time : damp(shown, time, 7, dt); relight = moving = true; if (Math.abs(time - shown) <= 0.004) shown = time; }
+    if (shown !== s) { shown = calm ? s : damp(shown, s, 10, dt); if (Math.abs(s - shown) < 0.001) shown = s; else moving = true; }
     if (relight) { light(); relight = false; }
     if (!calm && shot !== 'above' && Math.abs(pointer.x - pointer.sx) + Math.abs(pointer.y - pointer.sy) > 0.004) moving = true;
     aim(dt);
     if (shot === 'glass') {
-      const l = lightAt(shown);
-      if (glass.update(seconds, dt, 0.24 + l.roomPower * 0.66 + l.lamp * 0.42, calm)) { moving = true; renderer.shadowMap.needsUpdate = true; }
+      if (glass.update(seconds, dt, 0.95, calm)) { moving = true; renderer.shadowMap.needsUpdate = true; }
     }
+    if (shot === 'day' && play(dt)) moving = true;
     if (latte.update(dt)) moving = true;
     onFrame();
     renderer.render(scene, camera);
@@ -168,13 +163,16 @@ export function createStage(canvas: HTMLCanvasElement, calm: boolean) {
   return {
     /** Prepares everything off the main path, then shows the first frame. */
     start: async () => {
-      light(); aim(0.016); near.visible = far.visible = true;
+      shown = s; light(); aim(0.016); near.visible = far.visible = day.visible = true;
+      drinks.forEach((d) => { d.group.visible = d.pieces.group.visible = d.top.visible = true; d.update(0, 0.016, 1, calm, 0.5); });
       await Promise.all([renderer.compileAsync(scene, camera), latte.ready]);
       relight = true; started = true; wake();
     },
     wake,
     onFrame: (f: () => void) => { onFrame = f; },
-    setTime: (t: number, now = false) => { time = t; if (now) { shown = t; relight = true; } wake(); },
+    /** How far the page has scrolled, in screens. */
+    choose: (i: number, now = false) => { if (i === chosen) return; leaving = now ? -1 : chosen; chosen = i; swap = now ? 1 : 0; wake(); },
+    setDay: (to: number) => { if (to === s) return; s = to; wake(); },
     setShot: (s: Shot, d: number) => { if (s === shot && d === drift) return; if (s !== shot) relight = true; shot = s; drift = d; wake(); },
     set active(on: boolean) { if (on !== active) { active = on; if (on) wake(); } },
     showDrink: (r: Recipe, fresh = false) => { glass.show(r, fresh); wake(); },
