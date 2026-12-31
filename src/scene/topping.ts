@@ -106,10 +106,16 @@ export function buildPieces(act: Act) {
   }
   const p = new THREE.Vector3(), q = new THREE.Vector3();
   /** cup: the glass, for the burst. half: half the view in world units. at: the pointer in the same units. */
-  function update(cup: THREE.Object3D, look: number, hw: number, hh: number, hero: number, open: number, spin: number, at: { x: number; y: number } | null, dt: number) {
+  function update(cup: THREE.Object3D, look: number, hw: number, hh: number, hero: number, open: number, spin: number, at: { x: number; y: number } | null, dt: number, afloat: number, water: (x: number) => number) {
     let moving = false;
     const k = cup.scale.x;
-    all.forEach((b) => {
+    all.forEach((b, i) => {
+      if (afloat > 0) {
+        b.m.visible = i < 8;
+        const x = ((i * 0.618 + 0.08) % 1) * 1.8 - 0.9, slope = water(x + 0.03) - water(x - 0.03);
+        b.m.position.set(x * hw, water(x) + (1 - afloat) * 0.6, 0.3 * ((i % 3) - 1)); b.m.rotation.set(b.spin, b.spin * 1.6, slope * 4); b.m.scale.setScalar(b.size * 2.5 * afloat);
+        return;
+      }
       const s = Math.max(b.home ? hero : 0, open); b.m.visible = s > 0.01;
       if (!b.m.visible) return;
       if (open > 0) { p.copy(b.out); p.x *= 0.3 + 0.9 * open; p.z *= open; p.y = 0.2 + (p.y - 0.2) * open; p.multiplyScalar(k).add(cup.position); }

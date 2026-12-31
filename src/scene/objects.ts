@@ -13,13 +13,6 @@ function turned(pts: [number, number][], steps = 60) {
 
 function random(seed: number) { return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
 
-/** Catches shadows and nothing else, so the page colour shows through. */
-export function buildFloor() {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ color: '#2b120b', opacity: 0.3 }));
-  m.rotation.x = -Math.PI / 2; m.receiveShadow = true;
-  return m;
-}
-
 /** Soft darkening where an object meets the table. */
 export function contact(radius: number, strength: number) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(radius * 2, radius * 2), new THREE.ShaderMaterial({
