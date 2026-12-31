@@ -1,7 +1,7 @@
 import '@fontsource-variable/instrument-sans/wdth.css';
 import './style.css';
-import { digital, isOpen, phaseAt, snapTime, startingTime, type Phase } from './lib/time';
-import { isDark } from './lib/light';
+import { digital, isOpen, phaseAt, startingTime, type Phase } from './lib/time';
+import { ACTS, END, INSIDE, journey, smooth, STORY } from './lib/day';
 import { adjust, amount, itemPrice, MENU, money, nameDrink, POURS, priceOf, room, toggleIce, volume, type Pour, type Recipe } from './lib/drinks';
 import { addLine, changeQty, count, loadOrder, saveOrder, total } from './lib/order';
 import type { Shot, Stage } from './scene/stage';
@@ -11,42 +11,51 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', props: Par
   Object.assign(document.createElement(tag), text ? { textContent: text } : {}, props);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const KEYS: Phase[] = ['morning', 'midday', 'afternoon', 'night'];
-const STARTS: Record<Phase, number> = { morning: 8.5, midday: 12, afternoon: 16.5, night: 20 };
 
 let stage: Stage | null = null;
 
 /* The hour */
-let time = startingTime(new Date());
-let phase: Phase | null = null;
-const LEADS: Record<Phase, string> = {
-  morning: 'The morning menu is on until eleven: flat whites, cortados and cardamom buns.',
-  midday: 'The midday menu is on until three: iced lattes, espresso tonics and toasted sandwiches.',
-  afternoon: 'The afternoon menu is on until seven: cappuccinos, mochas and honey cake.',
-  night: 'The night menu is on until eleven: hot chocolate, golden milk and olive oil cake.',
-};
+const time = startingTime(new Date());
+let phase = phaseAt(time);
+$('status').textContent = isOpen(time) ? `We’re open now, and the ${MENU[phase].title.toLowerCase()} menu is on.` : 'We’re closed right now, and open again at seven in the morning.';
+function setPhase(p: Phase) { phase = p; drawMenu(); onScroll(); }
 
-function setTime(t: number, now = false) {
-  time = snapTime(t);
-  $('digital').textContent = digital(time);
-  const input = $<HTMLInputElement>('hour');
-  input.value = String(time); input.setAttribute('aria-valuetext', digital(time));
-  input.style.setProperty('--at', `${((time - 6) / 18) * 100}%`);
-  document.body.classList.toggle('dark', isDark(time));
-  stage?.setTime(time, now);
-  const next = phaseAt(time);
-  $('status').textContent = isOpen(time) ? LEADS[next] : 'We’re closed right now, and open again at seven in the morning.';
-  if (next !== phase) { phase = next; drawMenu(); }
+/* One drink at a time: pick it, and it follows the page */
+let chosen = KEYS.indexOf(phase);
+const signature = ACTS.map((a) => MENU[a.phase].items.find((i) => i.name.toLowerCase() === a.words.join(' ').toLowerCase())!);
+const words = ACTS.map((a) => {
+  const w = el('div');
+  w.style.setProperty('--n', String(Math.max(...a.words.map((x) => x.length))));
+  w.append(el('span', a.words[0]), el('span', a.words[1])); $('words').append(w);
+  return w;
+});
+const picks = ACTS.map((_, i) => {
+  const b = el('button', '', { type: 'button', onclick: () => choose(i) }), pic = el('span');
+  pic.style.backgroundPosition = `${(i * 100) / 3}% 0`; b.append(pic); b.setAttribute('aria-label', signature[i].name); $('picks').append(b);
+  return b;
+});
+const tale = $('tale').textContent!.split(' ').map((w) => el('span', `${w} `));
+$('tale').replaceChildren(...tale);
+function choose(i: number, now = false) {
+  chosen = i; phase = ACTS[i].phase;
+  const item = signature[i], name = item.name.toLowerCase();
+  $('pick-name').textContent = item.name; $('pick-price').textContent = `${money(itemPrice(item))}, on the ${MENU[phase].title.toLowerCase()} menu`;
+  $('inside-title').textContent = `Inside ${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}`;
+  $('parts').replaceChildren(...ACTS[i].inside.map(([t, d]) => { const x = el('div'); x.append(el('dt', t), el('dd', d)); return x; }));
+  picks.forEach((b, n) => b.setAttribute('aria-pressed', String(n === i)));
+  words.forEach((w, n) => w.classList.toggle('on', n === i));
+  stage?.choose(i, now); drawMenu(); onScroll();
 }
-$('hour').addEventListener('input', (e) => setTime(+(e.target as HTMLInputElement).value));
+$('pick-add').onclick = () => add(signature[chosen].name, itemPrice(signature[chosen]));
 
 /* Menu */
 for (const p of KEYS) {
   const b = el('button', MENU[p].title, { type: 'button' });
-  b.dataset.phase = p; b.onclick = () => setTime(STARTS[p]);
+  b.dataset.phase = p; b.onclick = () => setPhase(p);
   $('phases').append(b);
 }
 function drawMenu() {
-  const m = MENU[phase!], row = KEYS.indexOf(phase!);
+  const m = MENU[phase], row = KEYS.indexOf(phase);
   $('see-menu').textContent = `See the ${m.title.toLowerCase()} menu`;
   $('menu-until').textContent = m.until;
   document.querySelectorAll<HTMLElement>('#phases button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.phase === phase)));
@@ -153,13 +162,22 @@ pad.onpointerup = pad.onpointercancel = () => { last = null; };
 const HOURS: Record<Phase, string> = { morning: '7 to 11 am', midday: '11 am to 3 pm', afternoon: '3 to 7 pm', night: '7 to 11 pm' };
 $('hours').append(...KEYS.flatMap((p) => [el('dt', `${MENU[p].title} menu`), el('dd', HOURS[p])]));
 
-/* The canvas sits behind the page; whichever clear section is in view picks the shot */
-const SHOTS: [string, Shot][] = [['top', 'cup'], ['make', 'glass'], ['art', 'above']];
+/* The canvas sits behind the page; whichever clear section is in view picks the shot, and the scroll plays the day */
+const SHOTS: [string, Shot][] = [['top', 'day'], ['make', 'glass'], ['art', 'above']];
 function onScroll() {
   let best = 0, under = false;
+  const t = Math.max(0, -$('top').getBoundingClientRect().top / innerHeight), style = document.documentElement.style;
+  $('words').hidden = t > 0.9;
+  if (t < END + 1) {
+    stage?.setDay(Math.min(END, t));
+    style.setProperty('--off', smooth(0.08, 0.85, t).toFixed(3)); style.setProperty('--open', smooth(0.35, 1, journey(t, true).open).toFixed(3));
+    const lit = smooth(-0.2, 1.2, (t - 0.66) / 0.85) * tale.length;
+    tale.forEach((w, i) => w.classList.toggle('lit', calm || i < lit));
+  }
+  document.body.dataset.tone = t > STORY - 0.5 && t < INSIDE - 0.35 ? 'story' : t < END - 0.5 ? ACTS[chosen].phase : phase;
   for (const [id, shot] of SHOTS) {
     const r = $(id).getBoundingClientRect(), seen = Math.min(innerHeight, r.bottom) - Math.max(0, r.top);
-    if (seen > best) { best = seen; stage?.setShot(shot, Math.max(-1, Math.min(1, -r.top / innerHeight))); }
+    if (seen > best) { best = seen; stage?.setShot(shot, shot === 'day' ? 0 : Math.max(-1, Math.min(1, -r.top / innerHeight))); }
     if (r.top <= 36 && r.bottom > 36) under = true;
     if (shot === 'above') pad.hidden = !stage || Math.abs(r.top) > innerHeight * 0.3;
   }
@@ -174,29 +192,19 @@ function connect(s: Stage) {
     const c = s.circle();
     pad.style.left = `${c.x}px`; pad.style.top = `${c.y}px`; pad.style.width = pad.style.height = `${c.r * 2}px`;
   });
-  // On the first screen, passing the pointer over the cup stirs it gently
-  let was: Point | null = null;
-  $('top').addEventListener('pointermove', (e) => {
-    if (calm || e.pointerType !== 'mouse') return;
-    const at = s.coffeeAt(e.clientX, e.clientY);
-    if (at && was) stroke(was, at, null, 0.7);
-    was = at;
-  });
 }
-
-setTime(time, true);
 const first = MENU[phaseAt(time)].items[0];
 if ('recipe' in first) setRecipe(first.recipe, true);
-drawOrder(); onScroll();
+drawOrder(); choose(chosen, true);
 
 /* The page works at once; the 3D arrives behind it */
 async function load3D() {
   const canvas = $<HTMLCanvasElement>('scene');
   try {
-    const { createStage } = await import('./scene/stage');
+    const [{ createStage }] = await Promise.all([import('./scene/stage'), document.fonts.load("700 40px 'Instrument Sans Variable'")]);
     stage = createStage(canvas, calm);
     connect(stage);
-    stage.setTime(time, true); stage.showDrink(recipe, true); onScroll();
+    stage.showDrink(recipe, true); stage.choose(chosen, true); onScroll();
     await stage.start();
     canvas.classList.add('ready');
   } catch (e) {
