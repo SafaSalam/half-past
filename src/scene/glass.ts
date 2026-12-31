@@ -1,22 +1,23 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { POURS, GLASS_ML, volume, type Recipe } from '../lib/drinks';
-import { contact } from './objects';
 
 const put = (g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
 
 const H = 0.33, RB = 0.082, RT = 0.115, MAX = 6;
 
 const vert = /* glsl */ `
-uniform float uLevel; uniform float uTime; uniform float uSlosh;
+uniform float uLevel; uniform float uTime; uniform float uSlosh; uniform vec2 uLean;
 varying float vH; varying vec3 vN; varying vec3 vV; varying vec3 vP;
 void main() {
   vec3 p = position;
-  float f = p.y * uLevel;
+  // The surface stays level with the ground while the glass leans
+  float lift = dot(position.xz, uLean) * mix(0.082, 0.115, uLevel) / 0.33;
+  float f = p.y * clamp(uLevel + lift, 0., 1.);
   float r = mix(${RB.toFixed(3)}, ${RT.toFixed(3)}, f) - 0.006;
   p = vec3(p.x * r, f * ${H.toFixed(2)}, p.z * r);
   p.y += position.y * uSlosh * (sin(position.x * 3. + uTime * 9.) + cos(position.z * 4. - uTime * 7.)) * .004;
-  vH = f; vP = position;
+  vH = f - lift; vP = position;
   vN = normalize(normalMatrix * (position.y > .999 && length(position.xz) < .98 ? vec3(0., 1., 0.) : vec3(position.x, 0., position.z)));
   vec4 mv = modelViewMatrix * vec4(p, 1.); vV = -mv.xyz;
   gl_Position = projectionMatrix * mv;
@@ -46,10 +47,10 @@ void main() {
 }`;
 
 /** The glass on the bar. Give it a recipe and it pours itself, layer by layer. */
-export function buildGlass(print?: string) {
+export function buildGlass(print: string) {
   const g = new THREE.Group();
   const uniforms = {
-    uLevel: { value: 0 }, uTime: { value: 0 }, uSlosh: { value: 0 }, uLight: { value: new THREE.Color(1, 1, 1) },
+    uLevel: { value: 0 }, uTime: { value: 0 }, uSlosh: { value: 0 }, uLean: { value: new THREE.Vector2() }, uLight: { value: new THREE.Color(1, 1, 1) },
     uCol: { value: Array.from({ length: MAX }, () => new THREE.Color()) },
     uTop: { value: new Array(MAX).fill(2) }, uSoft: { value: new Array(MAX).fill(0.03) },
   };
@@ -75,7 +76,7 @@ export function buildGlass(print?: string) {
     const at = (y: number) => RB + 0.0055 + (RT - RB) * (y / top);
     const label = put(g, new THREE.CylinderGeometry(at(0.17), at(0.09), 0.08, 64, 1, true), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }), 0, 0.13);
     label.rotation.y = Math.PI / 2; label.renderOrder = 3;
-  } else { const shade = contact(0.17, 0.42); shade.position.y = 0.001; g.add(shade); }
+  }
 
   const iceMat = new THREE.MeshStandardMaterial({ color: '#f4fbff', transparent: true, opacity: 0.42, roughness: 0.12, envMapIntensity: 1.6 });
   const ice = Array.from({ length: 5 }, () => { const m = put(g, new RoundedBoxGeometry(0.062, 0.062, 0.062, 3, 0.012), iceMat); m.castShadow = false; m.renderOrder = 2; return m; });
@@ -105,18 +106,21 @@ export function buildGlass(print?: string) {
     if (fresh) { level = 0; iceIn = 0; }
   }
 
-  function update(time: number, dt: number, light: number, calm: boolean, fill?: number) {
+  function update(time: number, dt: number, light: number, calm: boolean, fill?: number, tilt = 0, turn = 0, cap = 1) {
+    const t = Math.tan(Math.max(-1.35, Math.min(1.35, tilt)));
+    uniforms.uLean.value.set(-Math.cos(turn) * t, -Math.sin(turn) * t);
     if (fill !== undefined) level = target * fill;
     const diff = target - level;
     const pouring = !calm && (fill === undefined ? diff > 0.002 : fill > 0.01 && fill < 0.985);
-    level = fill !== undefined ? level : calm ? target : level + Math.sign(diff) * Math.min(Math.abs(diff), dt * (diff > 0 ? 0.7 : 1.6));
-    uniforms.uLevel.value = Math.max(0.001, level);
+    level = fill !== undefined ? level : calm ? target : level + Math.sign(diff) * Math.min(Math.abs(diff), dt * (diff > 0 ? 0.95 : 1.6));
+    const held = Math.min(level, cap);
+    uniforms.uLevel.value = Math.max(0.001, held);
     uniforms.uTime.value = calm ? 0 : time;
     uniforms.uSlosh.value += ((pouring ? 1 : 0) - uniforms.uSlosh.value) * Math.min(1, dt * 3);
     uniforms.uLight.value.setRGB(light, light * 0.97, light * 0.92);
-    liquid.visible = caster.visible = level > 0.004;
-    const wide = RB + (RT - RB) * level; caster.scale.set(wide, level * H, wide);
-    const surface = 0.022 + level * H;
+    liquid.visible = caster.visible = held > 0.004;
+    const wide = RB + (RT - RB) * held; caster.scale.set(wide, held * H, wide);
+    const surface = 0.022 + held * H;
     stream.visible = pouring;
     if (pouring) {
       const now = layers.find((l) => level < l.top) ?? layers.at(-1);

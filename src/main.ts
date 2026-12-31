@@ -1,10 +1,11 @@
 import '@fontsource-variable/instrument-sans/wdth.css';
 import './style.css';
 import { digital, isOpen, phaseAt, startingTime, type Phase } from './lib/time';
-import { ACTS, END, INSIDE, journey, smooth, STORY } from './lib/day';
+import { ACTS, END, INSIDE, journey, smooth, STORY, tipping, travel, type Stop, type Stops } from './lib/day';
+import { createFlood } from './flood';
 import { adjust, amount, itemPrice, MENU, money, nameDrink, POURS, priceOf, room, toggleIce, volume, type Pour, type Recipe } from './lib/drinks';
 import { addLine, changeQty, count, loadOrder, saveOrder, total } from './lib/order';
-import type { Shot, Stage } from './scene/stage';
+import type { Stage } from './scene/stage';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', props: Partial<HTMLElementTagNameMap[K]> = {}) =>
@@ -73,12 +74,23 @@ function drawMenu() {
     }
     const name = el('h3', i.name); name.append(el('span', money(itemPrice(i))));
     li.append(pic, name, el('p', i.note), foot);
+    if ('recipe' in i) {
+      const point = () => { pointed = signature[chosen] === i ? null : i.recipe; fillGlass(); };
+      li.onpointerenter = point; li.addEventListener('focusin', point); li.onclick = point;
+    }
     return li;
   }));
 }
 
 /* Build a drink */
 let recipe: Recipe = { pours: [], ice: false };
+const MILK: Recipe = { pours: [['milk', 300]], ice: false };
+/** What the glass should hold here: the drink you point at, the one you are making, milk for the latte art, or the signature. */
+let where: Stop | '' = '', pointed: Recipe | null = null, poured = '';
+function fillGlass() {
+  const want = where === 'menu' ? pointed : where === 'make' ? recipe : where === 'art' ? MILK : null, key = want === recipe ? 'make' : JSON.stringify(want);
+  stage?.fill(want, key !== poured); poured = key;
+}
 const MAKER: Pour[] = ['espresso', 'milk', 'foam', 'water', 'chocolate', 'turmeric', 'orange', 'tonic'];
 const rows = MAKER.map((p) => {
   const row = el('div', '', { className: 'pour' }), out = el('output'), name = POURS[p].label;
@@ -91,7 +103,7 @@ const rows = MAKER.map((p) => {
 });
 function setRecipe(r: Recipe, fresh = false) {
   recipe = r;
-  stage?.showDrink(r, fresh);
+  if (fresh) poured = ''; fillGlass();
   $('drink-name').textContent = nameDrink(r);
   $('room').textContent = room(r) > 0 ? `${volume(r)} ml, room for ${room(r)} more` : `${volume(r)} ml, the glass is full`;
   for (const x of rows) { const ml = amount(r, x.p); x.out.textContent = ml ? `${ml} ml` : '0'; x.row.classList.toggle('on', ml > 0); x.less.disabled = !ml; x.more.disabled = room(r) < POURS[x.p].step; }
@@ -154,37 +166,75 @@ function stroke(a: Point, b: Point, color: string | null, force = 2) {
 }
 const pad = $('pad');
 let last: Point | null = null;
-pad.onpointerdown = (e) => { pad.setPointerCapture(e.pointerId); last = stage!.coffeeAt(e.clientX, e.clientY); if (last) stroke(last, last, tool); };
+pad.onpointerenter = () => { if (tool) stage!.jug.over = true; };
+pad.onpointerleave = () => { if (!last) stage!.jug.over = false; };
+pad.onpointerdown = (e) => { stage!.jug.over = stage!.jug.down = !!tool; pad.setPointerCapture(e.pointerId); last = stage!.coffeeAt(e.clientX, e.clientY); if (last) stroke(last, last, tool); };
 pad.onpointermove = (e) => { if (!last) return; const s = stage!.coffeeAt(e.clientX, e.clientY); if (s) { stroke(last, s, tool); last = s; } };
-pad.onpointerup = pad.onpointercancel = () => { last = null; };
+pad.onpointerup = pad.onpointercancel = (e) => { last = null; stage!.jug.down = false; if (e.pointerType !== 'mouse') stage!.jug.over = false; stage!.wake(); };
 
 /* Opening hours */
 const HOURS: Record<Phase, string> = { morning: '7 to 11 am', midday: '11 am to 3 pm', afternoon: '3 to 7 pm', night: '7 to 11 pm' };
 $('hours').append(...KEYS.flatMap((p) => [el('dt', `${MENU[p].title} menu`), el('dd', HOURS[p])]));
 
-/* The canvas sits behind the page; whichever clear section is in view picks the shot, and the scroll plays the day */
-const SHOTS: [string, Shot][] = [['top', 'day'], ['make', 'glass'], ['art', 'above']];
+/* The café: the glass is the handle that turns day into night */
+let cut = 0.42;
+function sweep(to: number) {
+  cut = Math.min(0.96, Math.max(0.04, to));
+  $<HTMLInputElement>('sweep').value = String(cut * 100); $('hour').textContent = digital(7 + Math.round(cut * 64) / 4);
+  $('sweep').setAttribute('aria-valuetext', $('hour').textContent!); $('place').style.setProperty('--cut', `${cut * 100}%`);
+  stage?.setCut(cut);
+}
+$('sweep').addEventListener('input', (e) => sweep(+(e.target as HTMLInputElement).value / 100));
+let sweeping = false;
+$('place').onpointerdown = (e) => { sweeping = true; sweep(e.clientX / innerWidth); };
+$('place').onpointermove = (e) => { if (sweeping || e.pointerType === 'mouse') sweep(e.clientX / innerWidth); };
+addEventListener('pointerup', () => { sweeping = false; }); addEventListener('pointercancel', () => { sweeping = false; });
+
+/* The last act: the spill */
+const flood = createFlood($('flood').querySelector('path')! as unknown as SVGPathElement);
+let was: Point | null = null;
+$('spill').onpointermove = (e) => {
+  const x = e.clientX / innerWidth, gap = Math.abs(e.clientY - flood.surface(x));
+  if (was && !calm && gap < 170) { flood.push(x, Math.max(-160, Math.min(160, (was.y - e.clientY) * 5 + Math.abs(e.clientX - was.x) * 1.6)) * (1 - gap / 170)); stage?.wake(); }
+  was = { x: e.clientX, y: e.clientY };
+};
+$('spill').onpointerdown = (e) => { if (!calm && !(e.target as HTMLElement).closest('a, button')) { flood.push(e.clientX / innerWidth, -520, 2); stage?.wake(); } };
+$('again').onclick = () => { choose((chosen + 1) % ACTS.length); scrollTo({ top: 0, behavior: 'instant' }); $('picks').querySelectorAll('button')[chosen].focus({ preventScroll: true }); };
+
+/* One canvas for the whole page: the scroll decides where the glass is and what it holds */
+let stops: Stops;
+const SECTIONS: [Stop, string][] = [['menu', 'menu'], ['make', 'make'], ['place', 'place'], ['art', 'art'], ['visit', 'spill']];
+function measure() {
+  const entries = SECTIONS.map(([name, id]) => { const r = $(id).getBoundingClientRect(), top = (r.top + scrollY) / innerHeight; return [name, [top, Math.max(top, top + r.height / innerHeight - 1)]]; });
+  stops = Object.fromEntries(entries); stage?.setStops(stops); onScroll();
+}
 function onScroll() {
-  let best = 0, under = false;
-  const t = Math.max(0, -$('top').getBoundingClientRect().top / innerHeight), style = document.documentElement.style;
+  if (!stops) return;
+  const t = Math.max(0, scrollY / innerHeight), page = document.documentElement.style, body = document.body, big = innerWidth >= 860 && innerWidth / innerHeight > 1.05;
+  const j = travel(t, stops, big, cut), act = ACTS[chosen];
+  stage?.setDay(t);
   $('words').hidden = t > 0.9;
   if (t < END + 1) {
-    stage?.setDay(Math.min(END, t));
-    style.setProperty('--off', smooth(0.08, 0.85, t).toFixed(3)); style.setProperty('--open', smooth(0.35, 1, journey(t, true).open).toFixed(3));
+    page.setProperty('--off', smooth(0.08, 0.85, t).toFixed(3)); page.setProperty('--open', smooth(0.35, 1, journey(t, true).open).toFixed(3));
     const lit = smooth(-0.2, 1.2, (t - 0.66) / 0.85) * tale.length;
     tale.forEach((w, i) => w.classList.toggle('lit', calm || i < lit));
   }
-  document.body.dataset.tone = t > STORY - 0.5 && t < INSIDE - 0.35 ? 'story' : t < END - 0.5 ? ACTS[chosen].phase : phase;
-  for (const [id, shot] of SHOTS) {
-    const r = $(id).getBoundingClientRect(), seen = Math.min(innerHeight, r.bottom) - Math.max(0, r.top);
-    if (seen > best) { best = seen; stage?.setShot(shot, shot === 'day' ? 0 : Math.max(-1, Math.min(1, -r.top / innerHeight))); }
-    if (r.top <= 36 && r.bottom > 36) under = true;
-    if (shot === 'above') pad.hidden = !stage || Math.abs(r.top) > innerHeight * 0.3;
-  }
-  if (stage) stage.active = best > 0;
-  document.body.classList.toggle('over', under);
+  const tip = tipping(j.spill, big);
+  page.setProperty('--wet', smooth(big ? 0.42 : 0.55, big ? 0.64 : 0.78, tip.level).toFixed(3));
+  body.classList.toggle('wet', tip.level > 0.5);
+  if (!stage) { flood.rise(tip.level); flood.update(0, true); }
+  const list = t > stops.menu[0] - 0.5 && t < stops.make[0] - 0.5;
+  body.dataset.tone = list || (t > STORY - 0.5 && t < INSIDE - 0.35) ? 'story' : t < END || t > stops.visit[0] - 0.5 ? act.phase : phase;
+  page.setProperty('--spilled', act.spilled[0]); page.setProperty('--dry', act.spilled[1]);
+  const inRoom = t > stops.place[0] - 0.06 && t < stops.place[1] + 0.94;
+  body.classList.toggle('room', inRoom); body.classList.toggle('front', t > stops.place[0] - 1 && t < stops.place[1] + 1);
+  body.classList.toggle('over', !(t > stops.menu[0] - 0.05 && t < stops.make[0] - 0.05));
+  pad.hidden = !stage || Math.abs(t - stops.art[0]) > 0.3;
+  const now = (['menu', 'make', 'place', 'art', 'visit'] as const).find((n) => j.near[n] > 0.5) ?? '';
+  if (now !== where) { where = now; pointed = null; stage && (stage.jug.over = stage.jug.down = false); }
+  fillGlass();
 }
-addEventListener('scroll', onScroll, { passive: true }); addEventListener('resize', onScroll);
+addEventListener('scroll', onScroll, { passive: true }); addEventListener('resize', measure); new ResizeObserver(measure).observe(document.querySelector('main')!);
 
 function connect(s: Stage) {
   s.onFrame(() => {
@@ -195,16 +245,16 @@ function connect(s: Stage) {
 }
 const first = MENU[phaseAt(time)].items[0];
 if ('recipe' in first) setRecipe(first.recipe, true);
-drawOrder(); choose(chosen, true);
+drawOrder(); choose(chosen, true); sweep(cut); measure();
 
 /* The page works at once; the 3D arrives behind it */
 async function load3D() {
   const canvas = $<HTMLCanvasElement>('scene');
   try {
     const [{ createStage }] = await Promise.all([import('./scene/stage'), document.fonts.load("700 40px 'Instrument Sans Variable'")]);
-    stage = createStage(canvas, calm);
+    stage = createStage(canvas, calm, flood);
     connect(stage);
-    stage.showDrink(recipe, true); stage.choose(chosen, true); onScroll();
+    stage.choose(chosen, true); stage.setCut(cut); poured = ''; measure();
     await stage.start();
     canvas.classList.add('ready');
   } catch (e) {
